@@ -88,6 +88,11 @@
   .videowrap.big .bigbtn{right:calc(14px + env(safe-area-inset-right)); bottom:calc(14px + env(safe-area-inset-bottom))}
   body.has-big{overflow:hidden}
 
+  /* スクロールしても映像を上に固定 */
+  .livemain{position:sticky; top:env(safe-area-inset-top); z-index:10; background:var(--bg); padding-top:4px; padding-bottom:2px}
+  .livemain .videowrap{margin-bottom:6px}
+  .livemain .zoombtns{margin:0 0 6px}
+
   /* 横向き：映像を小さめにして、横にボタン類を並べる */
   @media (orientation: landscape){
     .screen{max-width:1100px}
@@ -373,8 +378,6 @@
     </div>
     <p class="note" id="vZoomMode" style="margin:0">ズーム</p>
   </div>
-  </div>
-  </div>
 
   <div class="card chat">
     <div class="cardhead">
@@ -423,6 +426,8 @@
     </div>
     <div class="log" id="vLog" style="margin-top:10px"><div class="empty">まだ記録はありません</div></div>
   </div>
+  </div><!-- /liveside -->
+  </div><!-- /livegrid -->
 </section>
 
 <div id="darkOverlay"><span id="darkHint">2回タップで元に戻ります</span></div>
