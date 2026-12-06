@@ -184,7 +184,10 @@
       <p class="note">QRが使えないときは、このコードを見る側で入力します。コードは毎回同じです。</p>
       <div style="margin-top:10px"><button class="btn primary block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
       <p class="note">LINEやメッセージで送ったリンクを見る側で開くと、コード入力なしで登録できます。</p>
-      <div class="row" style="margin-top:10px"><button class="btn" id="camRegen">コードを作り直す</button></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="camUseCode">前のコードを使う</button>
+        <button class="btn" id="camRegen">コードを作り直す</button>
+      </div>
     </div>
     <div class="card">
       <label class="f">使うカメラ</label>
@@ -348,6 +351,33 @@ const LS = {
   get(k, d){ try{ const v = localStorage.getItem('mmr.'+k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('mmr.'+k, JSON.stringify(v)); }catch(e){} }
 };
+/* 登録内容をURLの # 以降にも持たせる。
+   iPhoneではSafariとホーム画面アプリの保存場所が別なので、
+   Safariで登録 →「ホーム画面に追加」したときにURLごと引き継がれるようにする */
+function b64urlEncode(s){ return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function b64urlDecode(s){ s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length % 4) s += '='; return decodeURIComponent(escape(atob(s))); }
+function syncUrlState(){
+  const cams = LS.get('cams', []), k = LS.get('camCode', null);
+  const keep = location.hash.match(/view=[A-Za-z0-9-]+/);
+  if (keep) return;   // 共有リンクの処理中は触らない
+  if (!cams.length && !k){ history.replaceState(null, '', location.pathname + location.search); return; }
+  const st = { c: cams.map(c => [c.code, c.name]), k };
+  history.replaceState(null, '', location.pathname + location.search + '#s=' + b64urlEncode(JSON.stringify(st)));
+}
+(() => {
+  const m = location.hash.match(/s=([A-Za-z0-9_-]+)/);
+  if (!m) return;
+  // まだ何も保存されていない（＝ホーム画面に追加した直後など）ときだけ取り込む
+  if (LS.get('cams', []).length || LS.get('camCode', null)) return;
+  try{
+    const st = JSON.parse(b64urlDecode(m[1]));
+    const cams = (st.c || []).map(([code, name]) => ({ code: String(code), name: String(name || '見守りカメラ') }))
+                             .filter(c => /^[A-Z0-9]{8}$/.test(c.code));
+    if (cams.length) LS.set('cams', cams);
+    if (st.k && /^[A-Z0-9]{8}$/.test(st.k)) LS.set('camCode', st.k);
+  }catch(e){ console.warn(e); }
+})();
+
 function genCode(){ const a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, n => ALPHA[n % ALPHA.length]).join(''); }
 const fmtCode = c => c.slice(0,4) + '-' + c.slice(4);
 const normCode = s => (s || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -438,7 +468,7 @@ Cam.canvas.width = 64; Cam.canvas.height = 48;
 
 function camPrepare(){
   Cam.code = LS.get('camCode', null);
-  if (!Cam.code){ Cam.code = genCode(); LS.set('camCode', Cam.code); }
+  if (!Cam.code){ Cam.code = genCode(); LS.set('camCode', Cam.code); syncUrlState(); }
   $('#camCodeSetup').textContent = fmtCode(Cam.code);
   renderQR();
   $('#camFacing').value = LS.get('camFacing', 'environment');
@@ -447,9 +477,17 @@ function camPrepare(){
 }
 $('#camRegen').onclick = () => {
   if (!confirm('新しいコードを作りますか？\n見る側に登録済みのコードは使えなくなります。')) return;
-  Cam.code = genCode(); LS.set('camCode', Cam.code);
+  Cam.code = genCode(); LS.set('camCode', Cam.code); syncUrlState();
   $('#camCodeSetup').textContent = fmtCode(Cam.code);
   renderQR();
+};
+$('#camUseCode').onclick = () => {
+  const n = normCode(prompt('使いたい接続コード（8文字）を入力してください\n例：前に使っていたコード', ''));
+  if (!n) return;
+  if (n.length !== 8){ toast('接続コードは英数字8文字です'); return; }
+  Cam.code = n; LS.set('camCode', n); syncUrlState();
+  $('#camCodeSetup').textContent = fmtCode(n);
+  renderQR(); toast('このコードを使います');
 };
 // 見る側へのリンク（#view=コード 付きURL）
 const viewUrl = code => location.origin + location.pathname + '#view=' + code;
@@ -759,7 +797,7 @@ $('#darkOverlay').addEventListener('click', () => {
 
 /* ========== 見る側：カメラ一覧 ========== */
 function getCams(){ return LS.get('cams', []); }
-function saveCams(a){ LS.set('cams', a); }
+function saveCams(a){ LS.set('cams', a); syncUrlState(); }
 function renderCamList(){
   const cams = getCams(), el = $('#camList');
   if (!cams.length){ el.innerHTML = '<div class="empty">まだ登録されていません。下で接続コードを追加してください。</div>'; return; }
@@ -801,9 +839,10 @@ $('#vlBack').onclick = () => show('scrHome');
 // 共有リンク（#view=コード）で開かれたら、見る側の追加画面にコードを入れておく
 (() => {
   const m = location.hash.match(/view=([A-Za-z0-9-]+)/);
-  if (!m) return;
+  if (!m){ syncUrlState(); return; }
   const code = normCode(m[1]);
   history.replaceState(null, '', location.pathname + location.search);
+  syncUrlState();
   if (code.length !== 8) return;
   renderCamList(); show('scrViewList');
   $('#addCode').value = fmtCode(code);
