@@ -64,6 +64,13 @@
   .videowrap video{width:100%; height:100%; object-fit:contain; display:block; background:#000}
   .videowrap video.mirror{transform:scaleX(-1)}
   .videowrap.zoomed{touch-action:none; cursor:grab}
+  .zoombtns{display:flex; gap:6px; margin:4px 0}
+  .zoombtns:empty{display:none}
+  .zoombtns .btn{flex:1; min-height:42px; padding:6px 0; border-radius:22px; font-size:15px}
+  .zoombtns .btn.sel{background:var(--accent); border-color:var(--accent); color:#06231b}
+  .cardhead{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px}
+  .cardhead h2{margin:0}
+  .cardhead .btn{min-height:44px; padding:8px 16px; font-size:16px}
   .overlay-msg{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--sub); font-size:15px; padding:20px}
   .live{position:absolute; top:10px; left:10px; background:rgba(239,83,80,.9); color:#fff; font-size:12px; font-weight:800; padding:2px 8px; border-radius:6px; display:none}
   .live.show{display:block}
@@ -177,7 +184,10 @@
 
   <div id="camSetup">
     <div class="card">
-      <h2>接続コード</h2>
+      <div class="cardhead">
+        <h2>接続コード</h2>
+        <button class="btn primary" id="camStartBtn">▶ カメラを開始</button>
+      </div>
       <div class="qrbox" data-qr></div>
       <p class="note" style="text-align:center"><b>見る側のiPhoneの「カメラ」アプリで、このQRコードを読み取ってください</b></p>
       <div class="codebox" id="camCodeSetup" style="margin-top:10px">----</div>
@@ -201,7 +211,7 @@
         <option value="mid" selected>標準</option>
         <option value="high">高（HD）</option>
       </select>
-      <div style="margin-top:14px"><button class="btn primary block" id="camStartBtn">▶ カメラを開始</button></div>
+      <p class="note">カメラや画質を変えたら、上の「▶ カメラを開始」を押してください。</p>
       <ul class="tips">
         <li>カメラとマイクの許可を求められたら「許可」してください</li>
         <li>画面が消えると止まります。設定 › 画面表示と明るさ › 自動ロック を「なし」にすると安心です</li>
@@ -215,6 +225,7 @@
       <span class="live show" id="camLiveBadge">● 配信中</span>
       <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
     </div>
+    <div class="zoombtns" id="camZoomBtns"></div>
     <div class="codebox" id="camCodeLive">----</div>
     <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
     <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
@@ -276,6 +287,7 @@
   </div>
 
   <div class="card" style="padding:10px 14px">
+    <div class="zoombtns" id="vZoomBtns"></div>
     <div class="setrow" style="border:none">
       <span>🔍</span>
       <input type="range" id="vZoom" min="1" max="4" step="0.1" value="1">
@@ -377,6 +389,15 @@ function syncUrlState(){
     if (st.k && /^[A-Z0-9]{8}$/.test(st.k)) LS.set('camCode', st.k);
   }catch(e){ console.warn(e); }
 })();
+
+// ズーム倍率ボタン（範囲外の倍率は出さない）
+const ZOOM_PRESETS = [0.5, 1, 2, 5, 10];
+function renderZoomBtns(el, min, max, cur){
+  if (!el) return;
+  const list = ZOOM_PRESETS.filter(z => z >= min - 0.01 && z <= max + 0.01);
+  el.innerHTML = list.map(z =>
+    `<button class="btn${Math.abs(z - cur) < 0.05 ? ' sel' : ''}" data-z="${z}">${z}x</button>`).join('');
+}
 
 function genCode(){ const a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, n => ALPHA[n % ALPHA.length]).join(''); }
 const fmtCode = c => c.slice(0,4) + '-' + c.slice(4);
@@ -543,6 +564,7 @@ async function camStart(){
   }
   camAttachPreview();
   camAttachAnalyser();
+  Cam.zoom = null; camRenderZoom();
 
   Cam.running = true;
   $('#camCodeLive').textContent = fmtCode(Cam.code);
@@ -648,11 +670,23 @@ function camZoomInfo(){
   const s = t.getSettings ? t.getSettings() : {};
   return { min: c.zoom.min, max: Math.min(c.zoom.max, 10), cur: s.zoom || c.zoom.min };
 }
-function camSetZoom(z){
+function camSetZoom(z, fromHere){
   const t = camVideoTrack(), info = camZoomInfo();
   if (!t || !info || !isFinite(z)) return;
-  t.applyConstraints({ advanced: [{ zoom: clamp(z, info.min, info.max) }] }).catch(e => console.warn(e));
+  Cam.zoom = clamp(z, info.min, info.max);
+  t.applyConstraints({ advanced: [{ zoom: Cam.zoom }] }).catch(e => console.warn(e));
+  camRenderZoom();
+  if (fromHere) for (const v of Cam.viewers.values()) camSend(v, { type: 'zoomed', z: Cam.zoom });
 }
+function camRenderZoom(){
+  const info = camZoomInfo();
+  if (!info){ $('#camZoomBtns').innerHTML = ''; return; }
+  if (Cam.zoom == null) Cam.zoom = info.cur;
+  renderZoomBtns($('#camZoomBtns'), info.min, info.max, Cam.zoom);
+}
+$('#camZoomBtns').addEventListener('click', e => {
+  const b = e.target.closest('[data-z]'); if (b) camSetZoom(+b.dataset.z, true);
+});
 function camSend(v, obj){ try{ if (v.conn && v.conn.open) v.conn.send(obj); }catch(e){} }
 function camDropViewer(id, onlyIf){
   const v = Cam.viewers.get(id);
@@ -738,6 +772,7 @@ async function camSwitch(){
     Cam.stream.addTrack(nt);
     camReplaceTrack(nt);
     camAttachPreview();
+    Cam.zoom = null; camRenderZoom();
     const zi = camZoomInfo();
     for (const v of Cam.viewers.values()) camSend(v, { type: 'hello', facing: Cam.facing, zoom: zi });
   }catch(e){
@@ -1004,6 +1039,12 @@ function viewerHandle(d){
   if (!d || typeof d !== 'object') return;
   View.lastMsg = Date.now();
   if (d.type === 'hello'){ View.zoomAt = Date.now(); setupZoom(d.zoom); return; }
+  if (d.type === 'zoomed'){   // カメラ側でズームボタンが押された
+    View.zoomAt = Date.now();
+    Zoom.z = +d.z || 1; Zoom.sent = zoomOptical(); Zoom.tx = Zoom.ty = 0;
+    $('#vZoom').value = Zoom.z; applyZoom();
+    return;
+  }
   if (d.type === 'status'){
     const s = +d.s || 0, m = +d.m || 0;
     $('#vSndVal').textContent = s; $('#vMotVal').textContent = m;
@@ -1056,8 +1097,9 @@ function captureFrame(maxW, crop){
   if (!v.videoWidth) return null;
   const vw = v.videoWidth, vh = v.videoHeight;
   let sx = 0, sy = 0, sw = vw, sh = vh;
-  if (crop && Zoom.mode === 'digital' && Zoom.z > 1 && v.clientWidth){
-    sw = vw / Zoom.z; sh = vh / Zoom.z;
+  const dz = zoomDigital();
+  if (crop && dz > 1 && v.clientWidth){
+    sw = vw / dz; sh = vh / dz;
     sx = clamp((vw - sw) / 2 - Zoom.tx / v.clientWidth * vw, 0, vw - sw);
     sy = clamp((vh - sh) / 2 - Zoom.ty / v.clientHeight * vh, 0, vh - sh);
   }
@@ -1068,55 +1110,65 @@ function captureFrame(maxW, crop){
   return c;
 }
 
-/* ズーム：カメラが対応していればカメラ側で拡大、非対応なら画面上で拡大（ドラッグで移動） */
-const Zoom = { mode: 'digital', min: 1, max: 4, z: 1, tx: 0, ty: 0, t: null };
+/* ズーム：カメラ側が対応している範囲はカメラ側で拡大し、それを超える分は画面上で拡大（ドラッグで移動） */
+const Zoom = { omin: 1, omax: 1, z: 1, tx: 0, ty: 0, t: null, sent: null };
+const zoomMin = () => Math.min(1, Zoom.omin);
+const zoomMax = () => Math.max(10, Zoom.omax);
+const zoomOptical = () => clamp(Zoom.z, Zoom.omin, Zoom.omax);
+const zoomDigital = () => Math.max(1, Zoom.z / zoomOptical());
+const hasOptical = () => Zoom.omax > Zoom.omin;
 function setupZoom(info){
-  if (info && info.max > info.min){ Zoom.mode = 'optical'; Zoom.min = info.min; Zoom.max = info.max; Zoom.z = info.cur || info.min; }
-  else { Zoom.mode = 'digital'; Zoom.min = 1; Zoom.max = 4; Zoom.z = 1; }
-  Zoom.tx = Zoom.ty = 0;
-  const r = $('#vZoom'); r.min = Zoom.min; r.max = Zoom.max; r.value = Zoom.z;
-  $('#vZoomMode').textContent = Zoom.mode === 'optical'
-    ? 'カメラ側のiPhoneで拡大します（写真もきれいに撮れます）'
-    : '画面上で拡大します。拡大中は映像をドラッグして見たい場所へ動かせます';
+  if (info && info.max > info.min){ Zoom.omin = info.min; Zoom.omax = info.max; Zoom.z = info.cur || 1; }
+  else { Zoom.omin = 1; Zoom.omax = 1; Zoom.z = 1; }
+  Zoom.tx = Zoom.ty = 0; Zoom.sent = zoomOptical();
+  const r = $('#vZoom'); r.min = zoomMin(); r.max = zoomMax(); r.value = Zoom.z;
+  $('#vZoomMode').textContent = hasOptical()
+    ? `${+Zoom.omax.toFixed(1)}倍まではカメラ側で拡大し、それ以上は画面上で拡大します（拡大中はドラッグで移動）`
+    : 'カメラ側のズームに対応していないため、画面上で拡大します（拡大中はドラッグで移動）';
   applyZoom();
 }
 function applyZoom(){
   const v = $('#vVideo');
-  const z = Zoom.mode === 'digital' ? Zoom.z : 1;
+  const z = zoomDigital();
   const W = v.clientWidth, H = v.clientHeight;
   const mx = (z - 1) * W / (2 * z), my = (z - 1) * H / (2 * z);
   Zoom.tx = clamp(Zoom.tx, -mx, mx); Zoom.ty = clamp(Zoom.ty, -my, my);
   v.style.transform = z > 1 ? `scale(${z}) translate(${Zoom.tx}px, ${Zoom.ty}px)` : '';
-  $('#vZoomV').textContent = Zoom.z.toFixed(1) + 'x';
+  $('#vZoomV').textContent = (+Zoom.z.toFixed(1)) + 'x';
   $('#vWrap').classList.toggle('zoomed', z > 1);
+  renderZoomBtns($('#vZoomBtns'), zoomMin(), zoomMax(), Zoom.z);
 }
 function sendZoom(){
+  if (!hasOptical()) return;
   clearTimeout(Zoom.t);
   Zoom.t = setTimeout(() => {
-    if (View.conn && View.conn.open){ View.conn.send({ type: 'zoom', z: Zoom.z }); View.zoomAt = Date.now(); }
+    const oz = zoomOptical();
+    if (oz === Zoom.sent) return;
+    if (View.conn && View.conn.open){ View.conn.send({ type: 'zoom', z: oz }); Zoom.sent = oz; View.zoomAt = Date.now(); }
   }, 120);
 }
-$('#vZoom').addEventListener('input', e => {
-  Zoom.z = +e.target.value;
-  applyZoom();
-  if (Zoom.mode === 'optical') sendZoom();
+function setViewZoom(z){
+  Zoom.z = clamp(z, zoomMin(), zoomMax());
+  if (zoomDigital() <= 1){ Zoom.tx = Zoom.ty = 0; }
+  $('#vZoom').value = Zoom.z;
+  applyZoom(); sendZoom();
+}
+$('#vZoom').addEventListener('input', e => setViewZoom(+e.target.value));
+$('#vZoomReset').onclick = () => setViewZoom(1);
+$('#vZoomBtns').addEventListener('click', e => {
+  const b = e.target.closest('[data-z]'); if (b) setViewZoom(+b.dataset.z);
 });
-$('#vZoomReset').onclick = () => {
-  Zoom.z = Zoom.mode === 'optical' ? Zoom.min : 1; Zoom.tx = Zoom.ty = 0;
-  $('#vZoom').value = Zoom.z; applyZoom();
-  if (Zoom.mode === 'optical') sendZoom();
-};
 (() => {
   const wrap = $('#vWrap'); let drag = null;
   wrap.addEventListener('pointerdown', e => {
-    if (Zoom.mode !== 'digital' || Zoom.z <= 1 || e.target.closest('button')) return;
+    if (zoomDigital() <= 1 || e.target.closest('button')) return;
     drag = { x: e.clientX, y: e.clientY, tx: Zoom.tx, ty: Zoom.ty };
     try{ wrap.setPointerCapture(e.pointerId); }catch(err){}
   });
   wrap.addEventListener('pointermove', e => {
     if (!drag) return;
-    Zoom.tx = drag.tx + (e.clientX - drag.x) / Zoom.z;
-    Zoom.ty = drag.ty + (e.clientY - drag.y) / Zoom.z;
+    Zoom.tx = drag.tx + (e.clientX - drag.x) / zoomDigital();
+    Zoom.ty = drag.ty + (e.clientY - drag.y) / zoomDigital();
     applyZoom();
   });
   ['pointerup', 'pointercancel'].forEach(n => wrap.addEventListener(n, () => { drag = null; }));
