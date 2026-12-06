@@ -63,6 +63,7 @@
   .videowrap{position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio:4/3; margin-bottom:10px}
   .videowrap video{width:100%; height:100%; object-fit:contain; display:block; background:#000}
   .videowrap video.mirror{transform:scaleX(-1)}
+  .videowrap.zoomed{touch-action:none; cursor:grab}
   .overlay-msg{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--sub); font-size:15px; padding:20px}
   .live{position:absolute; top:10px; left:10px; background:rgba(239,83,80,.9); color:#fff; font-size:12px; font-weight:800; padding:2px 8px; border-radius:6px; display:none}
   .live.show{display:block}
@@ -254,7 +255,7 @@
 <section class="screen" id="scrView">
   <button class="back" id="vBack">‹ 切断して戻る</button>
   <h1 id="vTitle">見守りカメラ</h1>
-  <div class="videowrap">
+  <div class="videowrap" id="vWrap">
     <video id="vVideo" playsinline autoplay></video>
     <div class="overlay-msg" id="vOverlay">接続しています…</div>
     <span class="live" id="vLive">● LIVE</span>
@@ -269,6 +270,16 @@
     <button class="btn" id="vSnap"><span class="ic">📷</span>写真</button>
     <button class="btn" id="vSound"><span class="ic">🔊</span>音声</button>
     <button class="btn" id="vSwitch"><span class="ic">🔄</span>カメラ切替</button>
+  </div>
+
+  <div class="card" style="padding:10px 14px">
+    <div class="setrow" style="border:none">
+      <span>🔍</span>
+      <input type="range" id="vZoom" min="1" max="4" step="0.1" value="1">
+      <span class="sensval" id="vZoomV" style="width:44px">1.0x</span>
+      <button class="btn" id="vZoomReset" style="min-height:34px;padding:4px 10px;font-size:13px">戻す</button>
+    </div>
+    <p class="note" id="vZoomMode" style="margin:0">ズーム</p>
   </div>
 
   <div class="card">
@@ -575,7 +586,7 @@ function camOnConn(conn){
       call.on('close', () => camDropViewer(conn.peer, v));
       call.on('error', () => camDropViewer(conn.peer, v));
     }
-    camSend(v, { type: 'hello', facing: Cam.facing });
+    camSend(v, { type: 'hello', facing: Cam.facing, zoom: camZoomInfo() });
     camUpdateStatus();
   });
   conn.on('data', d => {
@@ -583,10 +594,26 @@ function camOnConn(conn){
     if (!v || v.conn !== conn || !d) return;
     v.last = Date.now();
     if (d.type === 'switch') camSwitch();
+    else if (d.type === 'zoom') camSetZoom(+d.z);
     else if (d.type === 'talk'){ v.talking = !!d.on; camUpdateStatus(); }
   });
   conn.on('close', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
   conn.on('error', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
+}
+// カメラ本体のズーム（対応している端末・ブラウザのみ）
+function camVideoTrack(){ return Cam.stream && Cam.stream.getVideoTracks()[0]; }
+function camZoomInfo(){
+  const t = camVideoTrack();
+  if (!t || !t.getCapabilities) return null;
+  const c = t.getCapabilities();
+  if (!c.zoom || !(c.zoom.max > c.zoom.min)) return null;
+  const s = t.getSettings ? t.getSettings() : {};
+  return { min: c.zoom.min, max: Math.min(c.zoom.max, 10), cur: s.zoom || c.zoom.min };
+}
+function camSetZoom(z){
+  const t = camVideoTrack(), info = camZoomInfo();
+  if (!t || !info || !isFinite(z)) return;
+  t.applyConstraints({ advanced: [{ zoom: clamp(z, info.min, info.max) }] }).catch(e => console.warn(e));
 }
 function camSend(v, obj){ try{ if (v.conn && v.conn.open) v.conn.send(obj); }catch(e){} }
 function camDropViewer(id, onlyIf){
@@ -673,7 +700,8 @@ async function camSwitch(){
     Cam.stream.addTrack(nt);
     camReplaceTrack(nt);
     camAttachPreview();
-    for (const v of Cam.viewers.values()) camSend(v, { type: 'hello', facing: Cam.facing });
+    const zi = camZoomInfo();
+    for (const v of Cam.viewers.values()) camSend(v, { type: 'hello', facing: Cam.facing, zoom: zi });
   }catch(e){
     console.warn(e); toast('カメラの再起動に失敗しました');
   }finally{
@@ -823,6 +851,7 @@ function viewerOpen(cam){
   $('#vTitle').textContent = cam.name;
   $('#vOverlay').style.display = ''; $('#vOverlay').textContent = '接続しています…';
   $('#vLive').classList.remove('show');
+  setupZoom(null);
   show('scrView');
 
   // タップ直後に音声の準備（iOSの制約）
@@ -935,6 +964,7 @@ function viewerGotStream(s){
 function viewerHandle(d){
   if (!d || typeof d !== 'object') return;
   View.lastMsg = Date.now();
+  if (d.type === 'hello'){ View.zoomAt = Date.now(); setupZoom(d.zoom); return; }
   if (d.type === 'status'){
     const s = +d.s || 0, m = +d.m || 0;
     $('#vSndVal').textContent = s; $('#vMotVal').textContent = m;
@@ -948,7 +978,8 @@ function viewerHandle(d){
 
 function detect(s, m){
   const now = Date.now();
-  if (S.motionOn && m >= MOTION_TH[S.motionSens - 1]) View.hits.m++; else View.hits.m = 0;
+  const zoomQuiet = now - (View.zoomAt || 0) < 3000;   // ズーム・カメラ切替直後は動き検知しない
+  if (S.motionOn && !zoomQuiet && m >= MOTION_TH[S.motionSens - 1]) View.hits.m++; else View.hits.m = 0;
   const talkQuiet = View.talking || now - View.talkEndedAt < 3000;
   if (S.soundOn && !talkQuiet && s >= SOUND_TH[S.soundSens - 1]) View.hits.s++; else View.hits.s = 0;
   if (View.hits.m >= 2 && now - View.lastAlert.m > COOLDOWN){ View.lastAlert.m = now; View.hits.m = 0; fireAlert('motion'); }
@@ -981,15 +1012,77 @@ function beep(kind){
   }
 }
 
-function captureFrame(maxW){
+function captureFrame(maxW, crop){
   const v = $('#vVideo');
   if (!v.videoWidth) return null;
-  const scale = maxW ? Math.min(1, maxW / v.videoWidth) : 1;
+  const vw = v.videoWidth, vh = v.videoHeight;
+  let sx = 0, sy = 0, sw = vw, sh = vh;
+  if (crop && Zoom.mode === 'digital' && Zoom.z > 1 && v.clientWidth){
+    sw = vw / Zoom.z; sh = vh / Zoom.z;
+    sx = clamp((vw - sw) / 2 - Zoom.tx / v.clientWidth * vw, 0, vw - sw);
+    sy = clamp((vh - sh) / 2 - Zoom.ty / v.clientHeight * vh, 0, vh - sh);
+  }
+  const scale = maxW ? Math.min(1, maxW / sw) : 1;
   const c = document.createElement('canvas');
-  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
-  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
+  c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c;
 }
+
+/* ズーム：カメラが対応していればカメラ側で拡大、非対応なら画面上で拡大（ドラッグで移動） */
+const Zoom = { mode: 'digital', min: 1, max: 4, z: 1, tx: 0, ty: 0, t: null };
+function setupZoom(info){
+  if (info && info.max > info.min){ Zoom.mode = 'optical'; Zoom.min = info.min; Zoom.max = info.max; Zoom.z = info.cur || info.min; }
+  else { Zoom.mode = 'digital'; Zoom.min = 1; Zoom.max = 4; Zoom.z = 1; }
+  Zoom.tx = Zoom.ty = 0;
+  const r = $('#vZoom'); r.min = Zoom.min; r.max = Zoom.max; r.value = Zoom.z;
+  $('#vZoomMode').textContent = Zoom.mode === 'optical'
+    ? 'カメラ側のiPhoneで拡大します（写真もきれいに撮れます）'
+    : '画面上で拡大します。拡大中は映像をドラッグして見たい場所へ動かせます';
+  applyZoom();
+}
+function applyZoom(){
+  const v = $('#vVideo');
+  const z = Zoom.mode === 'digital' ? Zoom.z : 1;
+  const W = v.clientWidth, H = v.clientHeight;
+  const mx = (z - 1) * W / (2 * z), my = (z - 1) * H / (2 * z);
+  Zoom.tx = clamp(Zoom.tx, -mx, mx); Zoom.ty = clamp(Zoom.ty, -my, my);
+  v.style.transform = z > 1 ? `scale(${z}) translate(${Zoom.tx}px, ${Zoom.ty}px)` : '';
+  $('#vZoomV').textContent = Zoom.z.toFixed(1) + 'x';
+  $('#vWrap').classList.toggle('zoomed', z > 1);
+}
+function sendZoom(){
+  clearTimeout(Zoom.t);
+  Zoom.t = setTimeout(() => {
+    if (View.conn && View.conn.open){ View.conn.send({ type: 'zoom', z: Zoom.z }); View.zoomAt = Date.now(); }
+  }, 120);
+}
+$('#vZoom').addEventListener('input', e => {
+  Zoom.z = +e.target.value;
+  applyZoom();
+  if (Zoom.mode === 'optical') sendZoom();
+});
+$('#vZoomReset').onclick = () => {
+  Zoom.z = Zoom.mode === 'optical' ? Zoom.min : 1; Zoom.tx = Zoom.ty = 0;
+  $('#vZoom').value = Zoom.z; applyZoom();
+  if (Zoom.mode === 'optical') sendZoom();
+};
+(() => {
+  const wrap = $('#vWrap'); let drag = null;
+  wrap.addEventListener('pointerdown', e => {
+    if (Zoom.mode !== 'digital' || Zoom.z <= 1 || e.target.closest('button')) return;
+    drag = { x: e.clientX, y: e.clientY, tx: Zoom.tx, ty: Zoom.ty };
+    try{ wrap.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (!drag) return;
+    Zoom.tx = drag.tx + (e.clientX - drag.x) / Zoom.z;
+    Zoom.ty = drag.ty + (e.clientY - drag.y) / Zoom.z;
+    applyZoom();
+  });
+  ['pointerup', 'pointercancel'].forEach(n => wrap.addEventListener(n, () => { drag = null; }));
+})();
+setupZoom(null);
 
 function addLog(kind, canvas){
   const now = new Date();
@@ -1018,7 +1111,7 @@ $('#vLogClear').onclick = () => { View.log = []; renderLog(); };
 // 写真
 let snapFile = null;
 $('#vSnap').onclick = () => {
-  const c = captureFrame(0);
+  const c = captureFrame(0, true);
   if (!c){ toast('映像がまだありません'); return; }
   const url = c.toDataURL('image/jpeg', 0.92);
   View.log.unshift({ kind: 'snap', time: new Date(), url });
