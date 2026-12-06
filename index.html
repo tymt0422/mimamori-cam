@@ -68,6 +68,18 @@
   .zoombtns:empty{display:none}
   .zoombtns .btn{flex:1; min-height:42px; padding:6px 0; border-radius:22px; font-size:15px}
   .zoombtns .btn.sel{background:var(--accent); border-color:var(--accent); color:#06231b}
+  /* チャット */
+  .chatlist{max-height:260px; min-height:60px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:6px; background:#0c1116; border-radius:12px}
+  .msg{max-width:82%; padding:7px 12px; border-radius:16px; background:var(--card2); align-self:flex-start; word-break:break-word; font-size:15px}
+  .msg.me{align-self:flex-end; background:var(--accent); color:#06231b}
+  .msg .who{font-size:11px; opacity:.75; margin-bottom:1px}
+  .chatin{display:flex; gap:8px; margin-top:8px}
+  .chatin input{flex:1; min-width:0}
+  .chatin .btn{flex:none}
+  .quick{display:flex; gap:6px; overflow-x:auto; margin-top:8px; padding-bottom:2px}
+  .quick .btn{flex:none; padding:5px 12px; min-height:34px; font-size:13px; border-radius:18px; font-weight:500}
+  .chatname{width:120px !important; padding:6px 10px !important; font-size:16px !important}
+
   /* 拡大表示ボタン */
   .bigbtn{position:absolute; right:10px; bottom:10px; width:44px; height:44px; border-radius:12px; border:1px solid #fff5;
     background:rgba(0,0,0,.55); color:#fff; font-size:22px; line-height:1; cursor:pointer; z-index:3}
@@ -113,8 +125,14 @@
   .bar .fill.hot{background:var(--err)}
   .bar .th{position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--warn)}
 
-  .ctrls{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:10px 0}
-  .ctrls .btn{flex-direction:column; gap:2px; font-size:12px; padding:8px 4px; min-height:64px}
+  .ctrls{display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:10px 0}
+  .ctrls .btn{flex-direction:column; gap:2px; font-size:11px; padding:8px 2px; min-height:64px; white-space:nowrap}
+  /* 相手の顔（小窓） */
+  .videowrap video.face{position:absolute; left:10px; bottom:10px; width:30%; height:auto; aspect-ratio:3/4; object-fit:cover; border-radius:10px;
+    border:2px solid #fff; background:#000; z-index:2; display:none; box-shadow:0 2px 10px #0008; cursor:pointer}
+  .videowrap video.face.show{display:block}
+  .videowrap video.face.large{width:auto; height:auto; left:0; top:0; right:0; bottom:0; aspect-ratio:auto; object-fit:contain; border:none; border-radius:0}
+  .videowrap video.face.mirror{transform:scaleX(-1)}
   .ctrls .btn .ic{font-size:22px}
 
   .setrow{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line)}
@@ -253,15 +271,31 @@
           <video id="camVideo" playsinline autoplay muted></video>
           <span class="live show" id="camLiveBadge">● 配信中</span>
           <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
+          <video class="face" id="camFace" playsinline autoplay muted></video>
           <button class="bigbtn" data-big aria-label="拡大表示">⛶</button>
         </div>
         <div class="zoombtns" id="camZoomBtns"></div>
       </div>
       <div class="liveside">
         <div class="status warn" id="camStatus" style="margin-top:0"><span class="dot"></span><span class="txt">準備中…</span></div>
-        <div class="codebox" id="camCodeLive">----</div>
-        <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
-        <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
+        <div class="card chat" style="margin-top:10px">
+          <div class="cardhead">
+            <h2>💬 チャット</h2>
+            <input type="text" class="chatname" id="camChatName" placeholder="名前" maxlength="10">
+          </div>
+          <div class="chatlist" id="camChatList"></div>
+          <div class="quick" id="camChatQuick"></div>
+          <div class="chatin">
+            <input type="text" id="camChatText" placeholder="メッセージを入力" maxlength="200" enterkeyhint="send" autocomplete="off">
+            <button class="btn primary" id="camChatSend">送信</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+            <label style="display:flex;align-items:center;gap:8px;font-size:14px">
+              <label class="switch"><input type="checkbox" id="camSpeak"><span></span></label>届いたメッセージを読み上げる
+            </label>
+            <button class="btn" id="camChatClear" style="min-height:32px;padding:4px 10px;font-size:12px">履歴を消す</button>
+          </div>
+        </div>
         <div class="meter">
           <div class="lbl"><span>🔊 音</span><span id="camSndVal">0</span></div>
           <div class="bar"><div class="fill" id="camSndBar"></div></div>
@@ -269,6 +303,12 @@
         <div class="meter">
           <div class="lbl"><span>🏃 動き</span><span id="camMotVal">0</span></div>
           <div class="bar"><div class="fill" id="camMotBar"></div></div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <h2 style="font-size:15px">接続コード（見る側の登録用）</h2>
+          <div class="codebox" id="camCodeLive">----</div>
+          <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
+          <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
         </div>
         <div style="margin-top:10px"><button class="btn danger block" id="camStopBtn">■ カメラを終了</button></div>
         <p class="note">「画面を暗く」は画面を真っ黒にして電池と光を抑えます（配信は続きます）。</p>
@@ -308,6 +348,7 @@
     <span class="talking-badge" id="vTalkBadge">🎤 話しかけ中</span>
     <div class="banner" id="vBanner">⚠️ 検知しました</div>
     <button class="unmute" id="vUnmute">🔇 タップで音声オン</button>
+    <video class="face mirror" id="vSelf" playsinline autoplay muted></video>
     <button class="bigbtn" data-big aria-label="拡大表示">⛶</button>
   </div>
   </div>
@@ -319,6 +360,7 @@
     <button class="btn" id="vSnap"><span class="ic">📷</span>写真</button>
     <button class="btn" id="vSound"><span class="ic">🔊</span>音声</button>
     <button class="btn" id="vSwitch"><span class="ic">🔄</span>カメラ切替</button>
+    <button class="btn" id="vFace"><span class="ic">🤳</span>顔を見せる</button>
   </div>
 
   <div class="card" style="padding:10px 14px">
@@ -332,6 +374,19 @@
     <p class="note" id="vZoomMode" style="margin:0">ズーム</p>
   </div>
   </div>
+  </div>
+
+  <div class="card chat">
+    <div class="cardhead">
+      <h2>💬 チャット</h2>
+      <input type="text" class="chatname" id="vChatName" placeholder="あなたの名前" maxlength="10">
+    </div>
+    <div class="chatlist" id="vChatList"></div>
+    <div class="quick" id="vChatQuick"></div>
+    <div class="chatin">
+      <input type="text" id="vChatText" placeholder="メッセージを入力" maxlength="200" enterkeyhint="send" autocomplete="off">
+      <button class="btn primary" id="vChatSend">送信</button>
+    </div>
   </div>
 
   <div class="card">
@@ -518,6 +573,59 @@ function exitBig(){
   document.body.classList.remove('has-big');
 }
 
+/* ========== チャット（共通） ========== */
+const ChatMine = new Set(LS.get('chatMine', []));   // 自分が送ったメッセージのID
+function rememberMine(id){ ChatMine.add(id); LS.set('chatMine', [...ChatMine].slice(-300)); }
+const chatId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function cleanMsg(d){
+  return { type: 'chat', id: String(d.id || chatId()).slice(0, 40), from: String(d.from || '').slice(0, 10) || '名無し',
+           text: String(d.text || '').slice(0, 200), t: +d.t || Date.now() };
+}
+function renderChat(el, items){
+  if (!items.length){ el.innerHTML = '<div class="empty">メッセージはまだありません</div>'; return; }
+  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  el.innerHTML = items.map(m => {
+    const me = ChatMine.has(m.id), d = new Date(m.t);
+    return `<div class="msg${me ? ' me' : ''}"><div class="who">${me ? '' : esc(m.from) + '　'}${pad(d.getHours())}:${pad(d.getMinutes())}</div>${esc(m.text)}</div>`;
+  }).join('');
+  if (nearBottom || items.length && ChatMine.has(items[items.length - 1].id)) el.scrollTop = el.scrollHeight;
+}
+function setupChatInput(side, defName, quick, onSend){
+  const nameEl = $(`#${side}ChatName`), textEl = $(`#${side}ChatText`);
+  nameEl.value = LS.get('name_' + side, defName);
+  nameEl.addEventListener('change', () => LS.set('name_' + side, nameEl.value.trim() || defName));
+  const send = text => {
+    text = (text || '').trim(); if (!text) return;
+    if (onSend({ type: 'chat', id: chatId(), from: nameEl.value.trim() || defName, text: text.slice(0, 200), t: Date.now() }) !== false)
+      textEl.value = '';
+  };
+  $(`#${side}ChatSend`).onclick = () => send(textEl.value);
+  textEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229){ e.preventDefault(); send(textEl.value); }
+  });
+  const q = $(`#${side}ChatQuick`);
+  q.innerHTML = quick.map(s => `<button class="btn" data-q="${esc(s)}">${esc(s)}</button>`).join('');
+  q.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) send(b.dataset.q); });
+}
+function chime(ctx){
+  if (!ctx) return;
+  ctx.resume().catch(() => {});
+  const t = ctx.currentTime + 0.02;
+  [1047, 1319].forEach((f, i) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f; o.type = 'sine';
+    g.gain.setValueAtTime(0.0001, t + i * 0.12);
+    g.gain.exponentialRampToValueAtTime(0.25, t + i * 0.12 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.25);
+    o.connect(g).connect(ctx.destination); o.start(t + i * 0.12); o.stop(t + i * 0.12 + 0.3);
+  });
+}
+function speak(text){
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 1;
+  speechSynthesis.speak(u);
+}
+
 /* ========== ホーム ========== */
 $('#goCamera').onclick = () => { camPrepare(); show('scrCamera'); };
 $('#goViewer').onclick = () => { renderCamList(); show('scrViewList'); };
@@ -607,6 +715,8 @@ async function camStart(){
   // AudioContext はタップ直後に作る（iOSの制約）
   Cam.ctx = newAudioContext();
   if (Cam.ctx) Cam.ctx.resume().catch(() => {});
+  // 読み上げもタップ直後に一度使っておく（iOSの制約）
+  if ('speechSynthesis' in window){ try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }catch(e){} }
 
   try{
     Cam.stream = await getCamStream(Cam.facing, true, true);
@@ -692,13 +802,16 @@ function camOnConn(conn){
           v.audio.autoplay = true; v.audio.setAttribute('playsinline', '');
           document.body.appendChild(v.audio);
         }
-        v.audio.srcObject = rs;
+        v.remote = rs;
+        v.audio.srcObject = new MediaStream(rs.getAudioTracks());
         v.audio.play().catch(() => {});
+        camUpdateFace();
       });
       call.on('close', () => camDropViewer(conn.peer, v));
       call.on('error', () => camDropViewer(conn.peer, v));
     }
     camSend(v, { type: 'hello', facing: Cam.facing, zoom: camZoomInfo() });
+    camSend(v, { type: 'chatlog', items: Cam.chat.slice(-50) });
     camUpdateStatus();
   });
   conn.on('data', d => {
@@ -707,11 +820,43 @@ function camOnConn(conn){
     v.last = Date.now();
     if (d.type === 'switch') camSwitch();
     else if (d.type === 'zoom') camSetZoom(+d.z);
+    else if (d.type === 'chat') camChatIncoming(d, conn);
     else if (d.type === 'talk'){ v.talking = !!d.on; camUpdateStatus(); }
+    else if (d.type === 'face'){ v.face = !!d.on; camUpdateFace(); }
   });
   conn.on('close', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
   conn.on('error', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
 }
+// チャット（カメラ側）：受け取ったメッセージは他の見る側にも中継する
+Cam.chat = LS.get('camChat', []);
+function camChatAdd(m, fromConn){
+  if (Cam.chat.some(x => x.id === m.id)) return false;
+  Cam.chat.push(m);
+  if (Cam.chat.length > 100) Cam.chat.splice(0, Cam.chat.length - 100);
+  LS.set('camChat', Cam.chat.slice(-50));
+  renderChat($('#camChatList'), Cam.chat);
+  for (const v of Cam.viewers.values()) if (v.conn !== fromConn) camSend(v, m);
+  return true;
+}
+function camChatIncoming(d, conn){
+  const m = cleanMsg(d);
+  if (!camChatAdd(m, conn)) return;
+  toast(`💬 ${m.from}：${m.text}`);
+  if ($('#camSpeak').checked) speak(`${m.from}さんから。${m.text}`);
+  else chime(Cam.ctx);
+}
+$('#camSpeak').checked = LS.get('camSpeak', true);
+$('#camSpeak').addEventListener('change', e => LS.set('camSpeak', e.target.checked));
+setupChatInput('cam', 'カメラ側', ['大丈夫だよ', '了解！', 'ありがとう', '早く帰ってきてね', '電話して'], m => {
+  rememberMine(m.id); camChatAdd(m, null);
+});
+$('#camChatClear').onclick = () => {
+  if (!confirm('チャットの履歴を消しますか？（見る側の表示も消えます）')) return;
+  Cam.chat = []; LS.set('camChat', []); renderChat($('#camChatList'), Cam.chat);
+  for (const v of Cam.viewers.values()) camSend(v, { type: 'chatlog', items: [] });
+};
+renderChat($('#camChatList'), Cam.chat);
+
 // カメラ本体のズーム（対応している端末・ブラウザのみ）
 function camVideoTrack(){ return Cam.stream && Cam.stream.getVideoTracks()[0]; }
 function camZoomInfo(){
@@ -748,7 +893,23 @@ function camDropViewer(id, onlyIf){
   try{ v.conn && v.conn.close(); }catch(e){}
   if (v.audio){ v.audio.srcObject = null; v.audio.remove(); }
   camUpdateStatus();
+  camUpdateFace();
 }
+// 見る側が「顔を見せる」にしているとき、その映像を小窓に出す
+let camFaceTrack = null;
+function camUpdateFace(){
+  const el = $('#camFace');
+  let track = null;
+  for (const v of Cam.viewers.values()){
+    const t = v.face && v.remote && v.remote.getVideoTracks()[0];
+    if (t && t.readyState === 'live'){ track = t; break; }
+  }
+  if (!track){ el.classList.remove('show', 'large'); el.srcObject = null; camFaceTrack = null; return; }
+  if (track !== camFaceTrack){ el.srcObject = new MediaStream([track]); camFaceTrack = track; }
+  el.classList.add('show');
+  el.play().catch(() => {});
+}
+$('#camFace').addEventListener('click', e => { e.stopPropagation(); e.currentTarget.classList.toggle('large'); });
 function camDropAll(){ [...Cam.viewers.keys()].forEach(id => camDropViewer(id)); }
 
 function camUpdateStatus(){
@@ -969,6 +1130,17 @@ function saveSettings(){
 ['#sMotOn','#sSndOn','#sMotSens','#sSndSens','#sAlarm','#sAutoSnap'].forEach(s => $(s).addEventListener('input', saveSettings));
 initSettingsUI();
 
+// チャット（見る側）
+View.chat = [];
+setupChatInput('v', '見る側', ['大丈夫？', '今から帰るよ', 'もうすぐ着くよ', '了解！', 'ありがとう'], m => {
+  if (!View.conn || !View.conn.open){ toast('カメラとつながってから送れます'); return false; }
+  rememberMine(m.id);
+  View.conn.send(m);
+  View.talkEndedAt = Date.now() + 8000;   // 読み上げ音で音検知が鳴らないように少し止める
+  View.chat.push(m); renderChat($('#vChatList'), View.chat);
+});
+renderChat($('#vChatList'), View.chat);
+
 function vStatus(msg, cls){ setStatus($('#vStatus'), msg, cls); }
 
 function viewerOpen(cam){
@@ -990,7 +1162,15 @@ function viewerOpen(cam){
     }
   }
   if (View.ctx) View.ctx.resume().catch(() => {});
-  View.talkStream = new MediaStream(View.silentTrack ? [View.silentTrack] : []);
+  // 映像の枠も用意しておく（あとで「顔を見せる」で本物のカメラに差し替える）
+  if (!View.blankVideo){
+    try{
+      const c = document.createElement('canvas'); c.width = 16; c.height = 12;
+      const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 16, 12);
+      View.blankVideo = c.captureStream(1).getVideoTracks()[0] || null;
+    }catch(e){ View.blankVideo = null; }
+  }
+  View.talkStream = new MediaStream([View.silentTrack, View.blankVideo].filter(Boolean));
   const v = $('#vVideo'); v.muted = View.userMuted; v.play().catch(() => {});
 
   keepAwake(true);
@@ -1054,6 +1234,7 @@ function closeViewerLinks(){
   try{ c && c.close(); }catch(e){}
   try{ k && k.close(); }catch(e){}
   if (View.talking) stopTalkState();
+  if (View.facing) stopFaceState();
 }
 function setOffline(){
   View.connected = false;
@@ -1091,6 +1272,19 @@ function viewerHandle(d){
   if (!d || typeof d !== 'object') return;
   View.lastMsg = Date.now();
   if (d.type === 'hello'){ View.zoomAt = Date.now(); setupZoom(d.zoom); return; }
+  if (d.type === 'chat'){
+    const m = cleanMsg(d);
+    if (View.chat.some(x => x.id === m.id)) return;
+    View.chat.push(m); if (View.chat.length > 100) View.chat.shift();
+    renderChat($('#vChatList'), View.chat);
+    if (!ChatMine.has(m.id)){ toast(`💬 ${m.from}：${m.text}`); chime(View.ctx); }
+    return;
+  }
+  if (d.type === 'chatlog'){
+    View.chat = (Array.isArray(d.items) ? d.items : []).map(cleanMsg).slice(-100);
+    renderChat($('#vChatList'), View.chat);
+    return;
+  }
   if (d.type === 'zoomed'){   // カメラ側でズームボタンが押された
     View.zoomAt = Date.now();
     Zoom.z = +d.z || 1; Zoom.sent = zoomOptical(); Zoom.tx = Zoom.ty = 0;
@@ -1339,6 +1533,45 @@ $('#vTalk').onclick = async () => {
     try{ await sender.replaceTrack(View.silentTrack || null); }catch(e){}
     if (View.conn && View.conn.open) View.conn.send({ type: 'talk', on: false });
     stopTalkState();
+  }
+};
+
+// 顔を見せる（見る側の前面カメラをカメラ側に映す）
+function getVideoSender(){
+  const pc = View.call && View.call.peerConnection;
+  if (!pc) return null;
+  const t = pc.getTransceivers().find(t => t.receiver && t.receiver.track && t.receiver.track.kind === 'video');
+  return t ? t.sender : null;
+}
+function stopFaceState(){
+  View.facing = false;
+  if (View.faceTrack){ View.faceTrack.stop(); View.faceTrack = null; }
+  const s = $('#vSelf'); s.srcObject = null; s.classList.remove('show');
+  $('#vFace').classList.remove('on');
+  $('#vFace').innerHTML = '<span class="ic">🤳</span>顔を見せる';
+}
+$('#vFace').onclick = async () => {
+  const sender = getVideoSender();
+  if (!sender || !View.connected){ toast('接続後に使えます'); return; }
+  if (!View.facing){
+    try{
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 20 } } });
+      View.faceTrack = s.getVideoTracks()[0];
+      await sender.replaceTrack(View.faceTrack);
+      View.facing = true;
+      const self = $('#vSelf'); self.srcObject = new MediaStream([View.faceTrack]); self.classList.add('show'); self.play().catch(() => {});
+      $('#vFace').classList.add('on');
+      $('#vFace').innerHTML = '<span class="ic">⏹</span>顔を隠す';
+      if (View.conn && View.conn.open) View.conn.send({ type: 'face', on: true });
+      $('#vVideo').play().catch(() => {});
+    }catch(e){
+      console.warn(e);
+      toast('カメラを使えません。設定 › Safari › カメラ を確認してください');
+    }
+  } else {
+    try{ await sender.replaceTrack(View.blankVideo || null); }catch(e){}
+    if (View.conn && View.conn.open) View.conn.send({ type: 'face', on: false });
+    stopFaceState();
   }
 };
 
