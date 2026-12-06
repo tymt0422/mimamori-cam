@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="見守りカメラ">
+<meta name="theme-color" content="#0f1419">
+<title>見守りカメラ</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1419; --card:#1a222c; --card2:#222c38; --line:#2e3a48; --text:#e8edf2; --sub:#9aa8b6;
+    --accent:#4fc3a1; --accent2:#3aa287; --warn:#f0b429; --err:#ef5350; --blue:#5aa9e6;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    font-size:16px; line-height:1.5}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); min-height:100vh}
+  .screen{display:none; max-width:640px; margin:0 auto; padding:16px}
+  .screen.active{display:block}
+  h1{font-size:24px; margin:8px 0 4px}
+  h2{font-size:18px; margin:0 0 10px}
+  p.sub{color:var(--sub); margin:0 0 16px; font-size:14px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px}
+  .bigchoice{display:flex; align-items:center; gap:14px; width:100%; text-align:left; padding:20px 18px; margin-bottom:12px;
+    background:var(--card); border:1px solid var(--line); border-radius:18px; color:var(--text); font-size:18px; font-weight:700; cursor:pointer}
+  .bigchoice .ic{font-size:36px; width:52px; text-align:center}
+  .bigchoice small{display:block; font-weight:400; font-size:13px; color:var(--sub); margin-top:2px}
+  .bigchoice:active{background:var(--card2)}
+  button{font:inherit}
+  .btn{display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:12px 16px; border-radius:12px; border:1px solid var(--line);
+    background:var(--card2); color:var(--text); font-weight:600; cursor:pointer; min-height:46px}
+  .btn:active{filter:brightness(1.2)}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:#06231b}
+  .btn.danger{background:transparent; border-color:var(--err); color:var(--err)}
+  .btn.on{background:var(--err); border-color:var(--err); color:#fff}
+  .btn.block{width:100%}
+  .btn:disabled{opacity:.45}
+  .row{display:flex; gap:10px; flex-wrap:wrap}
+  .row > *{flex:1}
+  label.f{display:block; font-size:13px; color:var(--sub); margin:10px 0 4px}
+  input[type=text],select{width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0c1116; color:var(--text); font-size:17px}
+  input.code{font-family:ui-monospace,Menlo,monospace; letter-spacing:3px; text-transform:uppercase; font-size:22px; text-align:center}
+  .back{background:none; border:none; color:var(--blue); font-size:16px; padding:6px 0; cursor:pointer}
+  .codebox{font-family:ui-monospace,Menlo,monospace; font-size:38px; font-weight:800; letter-spacing:4px; text-align:center;
+    background:#0c1116; border:2px dashed var(--accent); border-radius:14px; padding:10px; color:var(--accent); user-select:all}
+  .status{display:flex; align-items:center; gap:8px; font-size:14px; padding:8px 12px; border-radius:10px; background:#0c1116; margin:10px 0}
+  .dot{width:10px; height:10px; border-radius:50%; background:var(--sub); flex:none}
+  .status.ok .dot{background:var(--accent); box-shadow:0 0 8px var(--accent)}
+  .status.warn .dot{background:var(--warn); animation:blink 1s infinite}
+  .status.err .dot{background:var(--err); animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.3}}
+  .note{font-size:13px; color:var(--sub); margin:8px 0 0}
+  .note b{color:var(--text)}
+  ul.tips{margin:6px 0 0; padding-left:20px; font-size:13px; color:var(--sub)}
+  ul.tips li{margin:3px 0}
+
+  .videowrap{position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio:4/3; margin-bottom:10px}
+  .videowrap video{width:100%; height:100%; object-fit:contain; display:block; background:#000}
+  .videowrap video.mirror{transform:scaleX(-1)}
+  .overlay-msg{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--sub); font-size:15px; padding:20px}
+  .live{position:absolute; top:10px; left:10px; background:rgba(239,83,80,.9); color:#fff; font-size:12px; font-weight:800; padding:2px 8px; border-radius:6px; display:none}
+  .live.show{display:block}
+  .unmute{position:absolute; bottom:12px; left:50%; transform:translateX(-50%); display:none; background:rgba(0,0,0,.75); color:#fff;
+    border:1px solid #fff5; border-radius:30px; padding:10px 18px; font-weight:700}
+  .unmute.show{display:block}
+  .banner{position:absolute; top:0; left:0; right:0; padding:12px; text-align:center; font-weight:800; font-size:18px; color:#fff;
+    background:rgba(239,83,80,.92); transform:translateY(-100%); transition:transform .25s}
+  .banner.show{transform:none}
+  .talking-badge{position:absolute; top:10px; right:10px; background:var(--blue); color:#fff; font-size:12px; font-weight:800; padding:2px 8px; border-radius:6px; display:none}
+  .talking-badge.show{display:block}
+
+  .meter{margin:6px 0}
+  .meter .lbl{display:flex; justify-content:space-between; font-size:12px; color:var(--sub)}
+  .bar{position:relative; height:10px; background:#0c1116; border-radius:6px; overflow:hidden; border:1px solid var(--line)}
+  .bar .fill{position:absolute; left:0; top:0; bottom:0; width:0; background:var(--accent); transition:width .3s}
+  .bar .fill.hot{background:var(--err)}
+  .bar .th{position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--warn)}
+
+  .ctrls{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:10px 0}
+  .ctrls .btn{flex-direction:column; gap:2px; font-size:12px; padding:8px 4px; min-height:64px}
+  .ctrls .btn .ic{font-size:22px}
+
+  .setrow{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line)}
+  .setrow:last-child{border-bottom:none}
+  .setrow input[type=range]{flex:1; accent-color:var(--accent)}
+  .switch{position:relative; width:52px; height:30px; flex:none}
+  .switch input{opacity:0; width:0; height:0}
+  .switch span{position:absolute; inset:0; background:#3a4654; border-radius:30px; transition:.2s}
+  .switch span:before{content:""; position:absolute; width:24px; height:24px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s}
+  .switch input:checked + span{background:var(--accent)}
+  .switch input:checked + span:before{transform:translateX(22px)}
+  .sensval{width:28px; text-align:right; font-weight:700}
+
+  .log{display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto}
+  .logitem{display:flex; gap:10px; align-items:center; background:#0c1116; border-radius:10px; padding:6px; cursor:pointer}
+  .logitem img{width:80px; height:60px; object-fit:cover; border-radius:6px; background:#000; flex:none}
+  .logitem .t{font-size:13px; color:var(--sub)}
+  .logitem .k{font-weight:700}
+  .empty{color:var(--sub); font-size:14px; text-align:center; padding:10px}
+
+  .camlist{display:flex; flex-direction:column; gap:8px}
+  .camitem{display:flex; align-items:center; gap:10px; background:#0c1116; border-radius:12px; padding:10px 12px}
+  .camitem .nm{flex:1; min-width:0}
+  .camitem .nm b{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .camitem .nm span{font-family:ui-monospace,Menlo,monospace; color:var(--sub); font-size:13px}
+  .camitem .btn{min-height:40px; padding:8px 12px}
+
+  #darkOverlay{position:fixed; inset:0; background:#000; z-index:50; display:none; align-items:flex-end; justify-content:center; padding-bottom:40px; color:#333; font-size:13px}
+  #darkOverlay.show{display:flex}
+  #darkOverlay.hint{color:#888}
+  .modal{position:fixed; inset:0; background:rgba(0,0,0,.85); z-index:60; display:none; flex-direction:column; align-items:center; justify-content:center; padding:20px; gap:12px}
+  .modal.show{display:flex}
+  .modal img{max-width:100%; max-height:65vh; border-radius:10px}
+  .modal .row{width:100%; max-width:480px}
+  #toast{position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000d; color:#fff; padding:10px 16px;
+    border-radius:20px; font-size:14px; z-index:70; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90%; text-align:center}
+  #toast.show{opacity:1}
+  details summary{cursor:pointer; color:var(--sub); font-size:14px}
+</style>
+</head>
+<body>
+
+<!-- ===== ホーム ===== -->
+<section class="screen active" id="scrHome">
+  <h1>👀 見守りカメラ</h1>
+  <p class="sub">iPhoneを2台使って、片方をカメラ、もう片方を見る側にします。</p>
+
+  <button class="bigchoice" id="goCamera">
+    <span class="ic">📹</span>
+    <span>このiPhoneをカメラにする<small>見守りたい場所に置く方</small></span>
+  </button>
+  <button class="bigchoice" id="goViewer">
+    <span class="ic">📱</span>
+    <span>このiPhoneで見る<small>映像を見る・話しかける方</small></span>
+  </button>
+
+  <div class="card">
+    <h2>使い方</h2>
+    <ul class="tips">
+      <li>カメラ側で「カメラを開始」→ 表示される<b>接続コード</b>をメモ</li>
+      <li>見る側で接続コードを入力して接続（一度登録すれば次回からワンタップ）</li>
+      <li>家のWi-Fiでも、外出先のモバイル回線からでも見られます</li>
+      <li>カメラ側は<b>充電しながら・Safariを開いたまま</b>にしてください</li>
+      <li>Safariの共有ボタン →「ホーム画面に追加」でアプリのように使えます</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>詳細設定（外出先でつながらないとき）</summary>
+      <p class="note">通常は設定不要です。モバイル回線からつながりにくい場合、自分で用意したTURNサーバーを追加できます。</p>
+      <label class="f">TURN URL（カンマ区切りで複数可）</label>
+      <input type="text" id="turnUrl" placeholder="turn:example.com:3478">
+      <label class="f">ユーザー名</label>
+      <input type="text" id="turnUser" autocomplete="off">
+      <label class="f">パスワード</label>
+      <input type="text" id="turnPass" autocomplete="off">
+      <div style="margin-top:10px"><button class="btn block" id="saveTurn">保存</button></div>
+    </details>
+  </div>
+</section>
+
+<!-- ===== カメラ側 ===== -->
+<section class="screen" id="scrCamera">
+  <button class="back" id="camBack">‹ 戻る</button>
+  <h1>📹 カメラ</h1>
+
+  <div id="camSetup">
+    <div class="card">
+      <h2>接続コード</h2>
+      <div class="codebox" id="camCodeSetup">----</div>
+      <p class="note">見る側のiPhoneでこのコードを入力します。コードは毎回同じです。</p>
+      <div class="row" style="margin-top:10px"><button class="btn" id="camRegen">コードを作り直す</button></div>
+    </div>
+    <div class="card">
+      <label class="f">使うカメラ</label>
+      <select id="camFacing">
+        <option value="environment">背面カメラ（推奨）</option>
+        <option value="user">前面カメラ</option>
+      </select>
+      <label class="f">画質</label>
+      <select id="camQuality">
+        <option value="low">低（通信量・発熱が少ない）</option>
+        <option value="mid" selected>標準</option>
+        <option value="high">高（HD）</option>
+      </select>
+      <div style="margin-top:14px"><button class="btn primary block" id="camStartBtn">▶ カメラを開始</button></div>
+      <ul class="tips">
+        <li>カメラとマイクの許可を求められたら「許可」してください</li>
+        <li>画面が消えると止まります。設定 › 画面表示と明るさ › 自動ロック を「なし」にすると安心です</li>
+      </ul>
+    </div>
+  </div>
+
+  <div id="camLive" style="display:none">
+    <div class="videowrap">
+      <video id="camVideo" playsinline autoplay muted></video>
+      <span class="live show" id="camLiveBadge">● 配信中</span>
+      <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
+    </div>
+    <div class="codebox" id="camCodeLive">----</div>
+    <div class="status warn" id="camStatus"><span class="dot"></span><span class="txt">準備中…</span></div>
+    <div class="meter">
+      <div class="lbl"><span>🔊 音</span><span id="camSndVal">0</span></div>
+      <div class="bar"><div class="fill" id="camSndBar"></div></div>
+    </div>
+    <div class="meter">
+      <div class="lbl"><span>🏃 動き</span><span id="camMotVal">0</span></div>
+      <div class="bar"><div class="fill" id="camMotBar"></div></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="camSwitchBtn">🔄 カメラ切替</button>
+      <button class="btn" id="camDarkBtn">🌙 画面を暗く</button>
+    </div>
+    <div style="margin-top:10px"><button class="btn danger block" id="camStopBtn">■ カメラを終了</button></div>
+    <p class="note">「画面を暗く」は画面を真っ黒にして電池と光を抑えます（配信は続きます）。</p>
+  </div>
+</section>
+
+<!-- ===== 見る側：カメラ選択 ===== -->
+<section class="screen" id="scrViewList">
+  <button class="back" id="vlBack">‹ 戻る</button>
+  <h1>📱 見る</h1>
+  <div class="card">
+    <h2>登録したカメラ</h2>
+    <div class="camlist" id="camList"></div>
+  </div>
+  <div class="card">
+    <h2>カメラを追加</h2>
+    <label class="f">接続コード（カメラ側に表示されている8文字）</label>
+    <input type="text" class="code" id="addCode" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <label class="f">名前（例：子ども部屋、リビング）</label>
+    <input type="text" id="addName" placeholder="見守りカメラ" maxlength="20">
+    <div style="margin-top:12px"><button class="btn primary block" id="addBtn">追加して接続</button></div>
+  </div>
+</section>
+
+<!-- ===== 見る側：映像 ===== -->
+<section class="screen" id="scrView">
+  <button class="back" id="vBack">‹ 切断して戻る</button>
+  <h1 id="vTitle">見守りカメラ</h1>
+  <div class="videowrap">
+    <video id="vVideo" playsinline autoplay></video>
+    <div class="overlay-msg" id="vOverlay">接続しています…</div>
+    <span class="live" id="vLive">● LIVE</span>
+    <span class="talking-badge" id="vTalkBadge">🎤 話しかけ中</span>
+    <div class="banner" id="vBanner">⚠️ 検知しました</div>
+    <button class="unmute" id="vUnmute">🔇 タップで音声オン</button>
+  </div>
+  <div class="status warn" id="vStatus"><span class="dot"></span><span class="txt">接続しています…</span></div>
+
+  <div class="ctrls">
+    <button class="btn" id="vTalk"><span class="ic">🎤</span>話しかける</button>
+    <button class="btn" id="vSnap"><span class="ic">📷</span>写真</button>
+    <button class="btn" id="vSound"><span class="ic">🔊</span>音声</button>
+    <button class="btn" id="vSwitch"><span class="ic">🔄</span>カメラ切替</button>
+  </div>
+
+  <div class="card">
+    <div class="meter">
+      <div class="lbl"><span>🔊 音の大きさ</span><span id="vSndVal">-</span></div>
+      <div class="bar"><div class="fill" id="vSndBar"></div><div class="th" id="vSndTh"></div></div>
+    </div>
+    <div class="meter">
+      <div class="lbl"><span>🏃 動きの量</span><span id="vMotVal">-</span></div>
+      <div class="bar"><div class="fill" id="vMotBar"></div><div class="th" id="vMotTh"></div></div>
+    </div>
+    <p class="note">黄色の線を超えると知らせます。</p>
+  </div>
+
+  <div class="card">
+    <h2>検知とお知らせ</h2>
+    <div class="setrow"><span>🏃 動きを検知</span><label class="switch"><input type="checkbox" id="sMotOn"><span></span></label></div>
+    <div class="setrow"><span style="font-size:13px;color:var(--sub)">感度</span><input type="range" min="1" max="10" id="sMotSens"><span class="sensval" id="sMotSensV"></span></div>
+    <div class="setrow"><span>🔊 音を検知</span><label class="switch"><input type="checkbox" id="sSndOn"><span></span></label></div>
+    <div class="setrow"><span style="font-size:13px;color:var(--sub)">感度</span><input type="range" min="1" max="10" id="sSndSens"><span class="sensval" id="sSndSensV"></span></div>
+    <div class="setrow"><span>🔔 アラーム音を鳴らす</span><label class="switch"><input type="checkbox" id="sAlarm"><span></span></label></div>
+    <div class="setrow"><span>📸 検知時に写真を記録</span><label class="switch"><input type="checkbox" id="sAutoSnap"><span></span></label></div>
+    <ul class="tips">
+      <li>お知らせは<b>この画面を開いている間</b>だけ届きます（画面をつけたままにしてください）</li>
+      <li>マナーモードだとアラーム音が鳴らない場合があります</li>
+      <li>話しかけている間は音検知を止めます</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0">記録</h2>
+      <button class="btn" id="vLogClear" style="min-height:34px;padding:4px 10px;font-size:13px">クリア</button>
+    </div>
+    <div class="log" id="vLog" style="margin-top:10px"><div class="empty">まだ記録はありません</div></div>
+  </div>
+</section>
+
+<div id="darkOverlay"><span id="darkHint">2回タップで元に戻ります</span></div>
+
+<div class="modal" id="snapModal">
+  <img id="snapImg" alt="スナップショット">
+  <p class="note" style="text-align:center">画像を長押しして「"写真"に保存」でも保存できます</p>
+  <div class="row">
+    <button class="btn primary" id="snapShare">保存・共有</button>
+    <button class="btn" id="snapClose">閉じる</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ========== 共通 ========== */
+const $ = s => document.querySelector(s);
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PREFIX = 'mimamori-cam-v1-';
+const QUALITY = { low:[480,360], mid:[640,480], high:[1280,720] };
+const MOTION_TH = [20,15,10,7,5,3.5,2.5,1.5,1,0.5];   // 感度1〜10 → 動きしきい値(%)
+const SOUND_TH  = [90,82,74,67,60,54,48,42,36,30];   // 感度1〜10 → 音しきい値(0-100)
+const COOLDOWN = 15000;
+
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem('mmr.'+k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('mmr.'+k, JSON.stringify(v)); }catch(e){} }
+};
+function genCode(){ const a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, n => ALPHA[n % ALPHA.length]).join(''); }
+const fmtCode = c => c.slice(0,4) + '-' + c.slice(4);
+const normCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const peerIdFor = code => PREFIX + code.toLowerCase();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pad = n => String(n).padStart(2, '0');
+const timeStr = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+function show(id){
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  window.scrollTo(0, 0);
+}
+let toastT;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2500);
+}
+function setStatus(el, msg, cls){
+  el.className = 'status ' + (cls || '');
+  el.querySelector('.txt').textContent = msg;
+}
+
+function iceConfig(){
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }
+  ];
+  const t = LS.get('turn', null);
+  if (t && t.url){
+    const s = { urls: t.url.split(',').map(x => x.trim()).filter(Boolean) };
+    if (t.user) s.username = t.user;
+    if (t.pass) s.credential = t.pass;
+    servers.push(s);
+  }
+  return { iceServers: servers };
+}
+function newPeer(id){
+  const opts = { config: iceConfig(), debug: 1 };
+  return id ? new Peer(id, opts) : new Peer(opts);
+}
+function newAudioContext(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  return AC ? new AC() : null;
+}
+
+// 画面スリープ防止
+let wakeLock = null, wantWake = false;
+async function keepAwake(on){
+  wantWake = on;
+  if (on){
+    if (wakeLock || !('wakeLock' in navigator)) return;
+    try{
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }catch(e){}
+  } else if (wakeLock){
+    wakeLock.release().catch(() => {}); wakeLock = null;
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible'){
+    if (wantWake) keepAwake(true);
+    if (Cam.running) camCheckTracks();
+  }
+});
+
+/* ========== ホーム ========== */
+$('#goCamera').onclick = () => { camPrepare(); show('scrCamera'); };
+$('#goViewer').onclick = () => { renderCamList(); show('scrViewList'); };
+(() => {
+  const t = LS.get('turn', {});
+  $('#turnUrl').value = t.url || ''; $('#turnUser').value = t.user || ''; $('#turnPass').value = t.pass || '';
+})();
+$('#saveTurn').onclick = () => {
+  LS.set('turn', { url: $('#turnUrl').value.trim(), user: $('#turnUser').value.trim(), pass: $('#turnPass').value.trim() });
+  toast('保存しました');
+};
+
+/* ========== カメラ側 ========== */
+const Cam = {
+  peer: null, code: null, stream: null, facing: 'environment', quality: 'mid',
+  viewers: new Map(), ctx: null, analyser: null, srcNode: null, buf: null,
+  timer: null, retryTimer: null, running: false, switching: false,
+  canvas: document.createElement('canvas'), prev: null, level: 0, motion: 0
+};
+Cam.canvas.width = 64; Cam.canvas.height = 48;
+
+function camPrepare(){
+  Cam.code = LS.get('camCode', null);
+  if (!Cam.code){ Cam.code = genCode(); LS.set('camCode', Cam.code); }
+  $('#camCodeSetup').textContent = fmtCode(Cam.code);
+  $('#camFacing').value = LS.get('camFacing', 'environment');
+  $('#camQuality').value = LS.get('camQuality', 'mid');
+  $('#camSetup').style.display = ''; $('#camLive').style.display = 'none';
+}
+$('#camRegen').onclick = () => {
+  if (!confirm('新しいコードを作りますか？\n見る側に登録済みのコードは使えなくなります。')) return;
+  Cam.code = genCode(); LS.set('camCode', Cam.code);
+  $('#camCodeSetup').textContent = fmtCode(Cam.code);
+};
+$('#camBack').onclick = () => { if (Cam.running){ if (!confirm('カメラを終了しますか？')) return; camStop(); } show('scrHome'); };
+
+function getCamStream(facing, withVideo, withAudio){
+  const q = QUALITY[Cam.quality] || QUALITY.mid;
+  return navigator.mediaDevices.getUserMedia({
+    video: withVideo ? { facingMode: facing, width: { ideal: q[0] }, height: { ideal: q[1] }, frameRate: { ideal: 15, max: 24 } } : false,
+    audio: withAudio ? { echoCancellation: true, autoGainControl: true } : false
+  });
+}
+
+$('#camStartBtn').onclick = camStart;
+async function camStart(){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    alert('このブラウザではカメラが使えません。\nhttps:// のアドレスでSafariから開いてください。'); return;
+  }
+  if (typeof Peer === 'undefined'){ alert('通信ライブラリを読み込めませんでした。ネット接続を確認してページを再読み込みしてください。'); return; }
+  Cam.facing = $('#camFacing').value; Cam.quality = $('#camQuality').value;
+  LS.set('camFacing', Cam.facing); LS.set('camQuality', Cam.quality);
+
+  // AudioContext はタップ直後に作る（iOSの制約）
+  Cam.ctx = newAudioContext();
+  if (Cam.ctx) Cam.ctx.resume().catch(() => {});
+
+  try{
+    Cam.stream = await getCamStream(Cam.facing, true, true);
+  }catch(e){
+    alert('カメラ・マイクを使えませんでした。\n設定 › Safari › カメラ／マイク を「許可」にしてください。\n\n(' + e.name + ')');
+    return;
+  }
+  camAttachPreview();
+  camAttachAnalyser();
+
+  Cam.running = true;
+  $('#camCodeLive').textContent = fmtCode(Cam.code);
+  $('#camSetup').style.display = 'none'; $('#camLive').style.display = '';
+  keepAwake(true);
+  camConnectPeer();
+  clearInterval(Cam.timer);
+  Cam.timer = setInterval(camTick, 500);
+}
+
+function camAttachPreview(){
+  const v = $('#camVideo');
+  v.srcObject = null; v.srcObject = Cam.stream;
+  v.classList.toggle('mirror', Cam.facing === 'user');
+  v.play().catch(() => {});
+  Cam.prev = null;
+}
+function camAttachAnalyser(){
+  if (!Cam.ctx) return;
+  try{
+    if (Cam.srcNode) Cam.srcNode.disconnect();
+    const audioOnly = new MediaStream(Cam.stream.getAudioTracks());
+    Cam.srcNode = Cam.ctx.createMediaStreamSource(audioOnly);
+    Cam.analyser = Cam.ctx.createAnalyser();
+    Cam.analyser.fftSize = 1024;
+    Cam.buf = new Float32Array(Cam.analyser.fftSize);
+    Cam.srcNode.connect(Cam.analyser);
+  }catch(e){ console.warn(e); Cam.analyser = null; }
+}
+
+function camConnectPeer(){
+  if (!Cam.running) return;
+  clearTimeout(Cam.retryTimer);
+  camDropAll();
+  if (Cam.peer && !Cam.peer.destroyed) Cam.peer.destroy();
+  setStatus($('#camStatus'), 'サーバーに接続中…', 'warn');
+  const p = newPeer(peerIdFor(Cam.code));
+  Cam.peer = p;
+  p.on('open', () => { if (Cam.peer === p) camUpdateStatus(); });
+  p.on('connection', conn => camOnConn(conn));
+  p.on('call', call => call.close());   // 通話はカメラ側からだけ発信する
+  p.on('disconnected', () => {
+    if (!Cam.running || p.destroyed || Cam.peer !== p) return;
+    setStatus($('#camStatus'), 'サーバーとの接続が切れました。再接続中…', 'warn');
+    setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000);
+  });
+  p.on('error', err => {
+    if (!Cam.running || Cam.peer !== p) return;
+    console.warn('peer error', err.type, err);
+    if (err.type === 'unavailable-id'){
+      setStatus($('#camStatus'), '前回の接続が残っています。少し待って再試行します…', 'warn');
+      p.destroy(); Cam.retryTimer = setTimeout(camConnectPeer, 6000);
+    } else if (['network','server-error','socket-error','socket-closed','browser-incompatible'].includes(err.type)){
+      setStatus($('#camStatus'), 'ネットワークエラー。再接続中…', 'err');
+      p.destroy(); Cam.retryTimer = setTimeout(camConnectPeer, 5000);
+    }
+    // peer-unavailable 等は個別の視聴者の問題なので無視
+  });
+}
+
+function camOnConn(conn){
+  conn.on('open', () => {
+    if (!Cam.running){ conn.close(); return; }
+    if (Cam.viewers.has(conn.peer)) camDropViewer(conn.peer);
+    const v = { conn, call: null, audio: null, last: Date.now(), talking: false };
+    Cam.viewers.set(conn.peer, v);
+    const call = Cam.peer.call(conn.peer, Cam.stream);
+    v.call = call;
+    if (call){
+      call.on('stream', rs => {
+        if (!v.audio){
+          v.audio = document.createElement('audio');
+          v.audio.autoplay = true; v.audio.setAttribute('playsinline', '');
+          document.body.appendChild(v.audio);
+        }
+        v.audio.srcObject = rs;
+        v.audio.play().catch(() => {});
+      });
+      call.on('close', () => camDropViewer(conn.peer, v));
+      call.on('error', () => camDropViewer(conn.peer, v));
+    }
+    camSend(v, { type: 'hello', facing: Cam.facing });
+    camUpdateStatus();
+  });
+  conn.on('data', d => {
+    const v = Cam.viewers.get(conn.peer);
+    if (!v || v.conn !== conn || !d) return;
+    v.last = Date.now();
+    if (d.type === 'switch') camSwitch();
+    else if (d.type === 'talk'){ v.talking = !!d.on; camUpdateStatus(); }
+  });
+  conn.on('close', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
+  conn.on('error', () => { const v = Cam.viewers.get(conn.peer); if (v && v.conn === conn) camDropViewer(conn.peer); });
+}
+function camSend(v, obj){ try{ if (v.conn && v.conn.open) v.conn.send(obj); }catch(e){} }
+function camDropViewer(id, onlyIf){
+  const v = Cam.viewers.get(id);
+  if (!v || (onlyIf && v !== onlyIf)) return;
+  Cam.viewers.delete(id);
+  try{ v.call && v.call.close(); }catch(e){}
+  try{ v.conn && v.conn.close(); }catch(e){}
+  if (v.audio){ v.audio.srcObject = null; v.audio.remove(); }
+  camUpdateStatus();
+}
+function camDropAll(){ [...Cam.viewers.keys()].forEach(id => camDropViewer(id)); }
+
+function camUpdateStatus(){
+  if (!Cam.running) return;
+  const n = Cam.viewers.size;
+  const talking = [...Cam.viewers.values()].some(v => v.talking);
+  $('#camTalkBadge').classList.toggle('show', talking);
+  if (!Cam.peer || Cam.peer.disconnected && n === 0) return;
+  if (n > 0) setStatus($('#camStatus'), `${n}台が見ています`, 'ok');
+  else setStatus($('#camStatus'), '待機中（見る側からの接続を待っています）', 'ok');
+}
+
+function camTick(){
+  if (!Cam.running) return;
+  // 音の大きさ
+  let level = 0;
+  if (Cam.analyser){
+    Cam.analyser.getFloatTimeDomainData(Cam.buf);
+    let sum = 0; for (let i = 0; i < Cam.buf.length; i++) sum += Cam.buf[i] * Cam.buf[i];
+    const rms = Math.sqrt(sum / Cam.buf.length);
+    const db = 20 * Math.log10(rms + 1e-8);
+    level = clamp(Math.round((db + 60) / 60 * 100), 0, 100);
+  }
+  // 動きの量（縮小画像のフレーム差分）
+  let motion = 0;
+  const video = $('#camVideo');
+  if (video.readyState >= 2 && !Cam.switching){
+    const c = Cam.canvas, g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(video, 0, 0, c.width, c.height);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    const gray = new Uint8Array(c.width * c.height);
+    for (let i = 0, j = 0; i < px.length; i += 4, j++) gray[j] = (px[i] * 77 + px[i+1] * 150 + px[i+2] * 29) >> 8;
+    if (Cam.prev){
+      let changed = 0;
+      for (let j = 0; j < gray.length; j++) if (Math.abs(gray[j] - Cam.prev[j]) > 25) changed++;
+      motion = Math.round(changed / gray.length * 1000) / 10;
+    }
+    Cam.prev = gray;
+  }
+  Cam.level = level; Cam.motion = motion;
+  $('#camSndVal').textContent = level; $('#camSndBar').style.width = level + '%';
+  $('#camMotVal').textContent = motion; $('#camMotBar').style.width = clamp(motion * 4, 0, 100) + '%';
+
+  const now = Date.now();
+  for (const [id, v] of Cam.viewers){
+    if (now - v.last > 12000){ camDropViewer(id); continue; }
+    camSend(v, { type: 'status', s: level, m: motion, f: Cam.facing });
+  }
+}
+
+function camReplaceTrack(newTrack){
+  for (const v of Cam.viewers.values()){
+    const pc = v.call && v.call.peerConnection;
+    if (!pc) continue;
+    const tr = pc.getTransceivers().find(t => t.receiver && t.receiver.track && t.receiver.track.kind === newTrack.kind);
+    if (tr) tr.sender.replaceTrack(newTrack).catch(e => console.warn(e));
+  }
+}
+
+$('#camSwitchBtn').onclick = camSwitch;
+async function camSwitch(){
+  if (!Cam.running || Cam.switching) return;
+  Cam.switching = true;
+  const next = Cam.facing === 'environment' ? 'user' : 'environment';
+  const old = Cam.stream.getVideoTracks()[0];
+  try{
+    if (old) old.stop();   // iOSはカメラを同時に1つしか使えない
+    let s;
+    try{ s = await getCamStream(next, true, false); Cam.facing = next; }
+    catch(e){ s = await getCamStream(Cam.facing, true, false); toast('カメラを切り替えられませんでした'); }
+    const nt = s.getVideoTracks()[0];
+    if (old) Cam.stream.removeTrack(old);
+    Cam.stream.addTrack(nt);
+    camReplaceTrack(nt);
+    camAttachPreview();
+    for (const v of Cam.viewers.values()) camSend(v, { type: 'hello', facing: Cam.facing });
+  }catch(e){
+    console.warn(e); toast('カメラの再起動に失敗しました');
+  }finally{
+    Cam.switching = false;
+  }
+}
+
+// アプリ切替などでカメラ／マイクが止まったときの復帰
+async function camCheckTracks(){
+  if (!Cam.stream || Cam.switching) return;
+  const dead = Cam.stream.getTracks().some(t => t.readyState === 'ended');
+  if (!dead) return;
+  Cam.switching = true;
+  try{
+    Cam.stream.getTracks().forEach(t => t.stop());
+    const s = await getCamStream(Cam.facing, true, true);
+    Cam.stream.getTracks().forEach(t => Cam.stream.removeTrack(t));
+    s.getTracks().forEach(t => { Cam.stream.addTrack(t); camReplaceTrack(t); });
+    camAttachPreview();
+    if (Cam.ctx) Cam.ctx.resume().catch(() => {});
+    camAttachAnalyser();
+    toast('カメラを再開しました');
+  }catch(e){
+    console.warn(e); setStatus($('#camStatus'), 'カメラが停止しました。「カメラを終了」して開き直してください', 'err');
+  }finally{ Cam.switching = false; }
+}
+
+$('#camStopBtn').onclick = () => { if (confirm('カメラを終了しますか？')){ camStop(); camPrepare(); } };
+function camStop(){
+  Cam.running = false;
+  clearInterval(Cam.timer); clearTimeout(Cam.retryTimer);
+  camDropAll();
+  if (Cam.peer){ try{ Cam.peer.destroy(); }catch(e){} Cam.peer = null; }
+  if (Cam.stream){ Cam.stream.getTracks().forEach(t => t.stop()); Cam.stream = null; }
+  if (Cam.ctx){ Cam.ctx.close().catch(() => {}); Cam.ctx = null; Cam.analyser = null; Cam.srcNode = null; }
+  $('#camVideo').srcObject = null;
+  setDark(false);
+  keepAwake(false);
+}
+
+// 画面を暗く
+let darkTapT = 0;
+function setDark(on){
+  $('#darkOverlay').classList.toggle('show', on);
+  $('#darkOverlay').classList.remove('hint');
+}
+$('#camDarkBtn').onclick = () => setDark(true);
+$('#darkOverlay').addEventListener('click', () => {
+  const now = Date.now();
+  if (now - darkTapT < 1500){ setDark(false); darkTapT = 0; return; }
+  darkTapT = now;
+  const o = $('#darkOverlay'); o.classList.add('hint');
+  setTimeout(() => o.classList.remove('hint'), 1500);
+});
+
+/* ========== 見る側：カメラ一覧 ========== */
+function getCams(){ return LS.get('cams', []); }
+function saveCams(a){ LS.set('cams', a); }
+function renderCamList(){
+  const cams = getCams(), el = $('#camList');
+  if (!cams.length){ el.innerHTML = '<div class="empty">まだ登録されていません。下で接続コードを追加してください。</div>'; return; }
+  el.innerHTML = cams.map((c, i) => `
+    <div class="camitem">
+      <div class="nm"><b>${esc(c.name)}</b><span>${fmtCode(c.code)}</span></div>
+      <button class="btn primary" data-open="${i}">見る</button>
+      <button class="btn" data-del="${i}">削除</button>
+    </div>`).join('');
+}
+$('#camList').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]');
+  const cams = getCams();
+  if (o){ viewerOpen(cams[+o.dataset.open]); }
+  else if (d){
+    const c = cams[+d.dataset.del];
+    if (c && confirm(`「${c.name}」を削除しますか？`)){ cams.splice(+d.dataset.del, 1); saveCams(cams); renderCamList(); }
+  }
+});
+$('#addCode').addEventListener('input', e => {
+  const n = normCode(e.target.value).slice(0, 8);
+  e.target.value = n.length > 4 ? fmtCode(n) : n;
+});
+$('#addBtn').onclick = () => {
+  const code = normCode($('#addCode').value);
+  if (code.length !== 8){ toast('接続コードは8文字です'); return; }
+  const name = $('#addName').value.trim() || '見守りカメラ';
+  const cams = getCams().filter(c => c.code !== code);
+  const cam = { code, name };
+  cams.unshift(cam); saveCams(cams);
+  $('#addCode').value = ''; $('#addName').value = '';
+  viewerOpen(cam);
+};
+$('#vlBack').onclick = () => show('scrHome');
+
+/* ========== 見る側：映像 ========== */
+const View = {
+  active: false, peer: null, conn: null, call: null, cam: null,
+  ctx: null, silentTrack: null, talkStream: null, micTrack: null, talking: false, talkEndedAt: 0,
+  lastMsg: 0, timer: null, retryTimer: null, connected: false, userMuted: false,
+  hits: { m: 0, s: 0 }, lastAlert: { m: 0, s: 0 }, log: []
+};
+const defaultSettings = { motionOn: true, motionSens: 5, soundOn: true, soundSens: 5, alarm: true, autoSnap: true };
+let S = Object.assign({}, defaultSettings, LS.get('viewSettings', {}));
+
+function initSettingsUI(){
+  $('#sMotOn').checked = S.motionOn; $('#sSndOn').checked = S.soundOn;
+  $('#sMotSens').value = S.motionSens; $('#sSndSens').value = S.soundSens;
+  $('#sAlarm').checked = S.alarm; $('#sAutoSnap').checked = S.autoSnap;
+  updateThresholdUI();
+}
+function updateThresholdUI(){
+  $('#sMotSensV').textContent = S.motionSens; $('#sSndSensV').textContent = S.soundSens;
+  $('#vMotTh').style.left = clamp(MOTION_TH[S.motionSens - 1] * 4, 0, 100) + '%';
+  $('#vSndTh').style.left = SOUND_TH[S.soundSens - 1] + '%';
+  $('#vMotTh').style.display = S.motionOn ? '' : 'none';
+  $('#vSndTh').style.display = S.soundOn ? '' : 'none';
+}
+function saveSettings(){
+  S.motionOn = $('#sMotOn').checked; S.soundOn = $('#sSndOn').checked;
+  S.motionSens = +$('#sMotSens').value; S.soundSens = +$('#sSndSens').value;
+  S.alarm = $('#sAlarm').checked; S.autoSnap = $('#sAutoSnap').checked;
+  LS.set('viewSettings', S); updateThresholdUI();
+}
+['#sMotOn','#sSndOn','#sMotSens','#sSndSens','#sAlarm','#sAutoSnap'].forEach(s => $(s).addEventListener('input', saveSettings));
+initSettingsUI();
+
+function vStatus(msg, cls){ setStatus($('#vStatus'), msg, cls); }
+
+function viewerOpen(cam){
+  if (typeof Peer === 'undefined'){ alert('通信ライブラリを読み込めませんでした。ネット接続を確認してページを再読み込みしてください。'); return; }
+  View.cam = cam; View.active = true; View.connected = false;
+  $('#vTitle').textContent = cam.name;
+  $('#vOverlay').style.display = ''; $('#vOverlay').textContent = '接続しています…';
+  $('#vLive').classList.remove('show');
+  show('scrView');
+
+  // タップ直後に音声の準備（iOSの制約）
+  if (navigator.audioSession){ try{ navigator.audioSession.type = 'playback'; }catch(e){} }
+  if (!View.ctx){
+    View.ctx = newAudioContext();
+    if (View.ctx){
+      const dest = View.ctx.createMediaStreamDestination();
+      View.silentTrack = dest.stream.getAudioTracks()[0];
+    }
+  }
+  if (View.ctx) View.ctx.resume().catch(() => {});
+  View.talkStream = new MediaStream(View.silentTrack ? [View.silentTrack] : []);
+  const v = $('#vVideo'); v.muted = View.userMuted; v.play().catch(() => {});
+
+  keepAwake(true);
+  clearInterval(View.timer);
+  View.timer = setInterval(viewerTick, 1000);
+  viewerPeerStart();
+}
+
+function viewerPeerStart(){
+  if (!View.active) return;
+  clearTimeout(View.retryTimer);
+  if (View.peer && !View.peer.destroyed && View.peer.open){ viewerConnect(); return; }
+  if (View.peer && !View.peer.destroyed) View.peer.destroy();
+  vStatus('サーバーに接続中…', 'warn');
+  const p = newPeer();
+  View.peer = p;
+  p.on('open', () => { if (View.peer === p) viewerConnect(); });
+  p.on('call', call => {
+    if (View.peer !== p || !View.cam || call.peer !== peerIdFor(View.cam.code)){ call.close(); return; }
+    if (View.call && View.call !== call){ const old = View.call; View.call = null; try{ old.close(); }catch(e){} }
+    View.call = call;
+    call.answer(View.talkStream);
+    call.on('stream', s => viewerGotStream(s));
+    call.on('close', () => { if (View.call === call) viewerLost('映像が切れました'); });
+    call.on('error', () => { if (View.call === call) viewerLost('映像が切れました'); });
+  });
+  p.on('disconnected', () => {
+    if (!View.active || p.destroyed || View.peer !== p) return;
+    setTimeout(() => { if (!p.destroyed && p.disconnected) p.reconnect(); }, 2000);
+  });
+  p.on('error', err => {
+    if (!View.active || View.peer !== p) return;
+    console.warn('peer error', err.type, err);
+    if (err.type === 'peer-unavailable'){
+      closeViewerLinks(); setOffline();
+      vStatus('カメラが見つかりません。カメラ側で「カメラを開始」しているか確認してください（自動で再試行します）', 'err');
+      scheduleRetry(5000);
+    } else if (['network','server-error','socket-error','socket-closed','browser-incompatible'].includes(err.type)){
+      closeViewerLinks(); setOffline();
+      p.destroy(); View.peer = null;
+      vStatus('ネットワークエラー。再接続中…', 'err');
+      scheduleRetry(5000);
+    }
+  });
+}
+function viewerConnect(){
+  if (!View.active) return;
+  closeViewerLinks();
+  vStatus('カメラに接続中…', 'warn');
+  const conn = View.peer.connect(peerIdFor(View.cam.code), { serialization: 'json', reliable: true });
+  View.conn = conn; View.lastMsg = Date.now();
+  conn.on('open', () => { if (View.conn === conn) vStatus('映像を待っています…', 'warn'); });
+  conn.on('data', d => { if (View.conn === conn) viewerHandle(d); });
+  conn.on('close', () => { if (View.conn === conn) viewerLost('接続が切れました'); });
+  conn.on('error', () => { if (View.conn === conn) viewerLost('接続が切れました'); });
+}
+function scheduleRetry(ms){ clearTimeout(View.retryTimer); View.retryTimer = setTimeout(viewerPeerStart, ms); }
+function closeViewerLinks(){
+  const c = View.conn, k = View.call;
+  View.conn = null; View.call = null;
+  try{ c && c.close(); }catch(e){}
+  try{ k && k.close(); }catch(e){}
+  if (View.talking) stopTalkState();
+}
+function setOffline(){
+  View.connected = false;
+  $('#vLive').classList.remove('show');
+  $('#vOverlay').style.display = ''; $('#vOverlay').textContent = '再接続しています…';
+  ['#vSndVal','#vMotVal'].forEach(s => $(s).textContent = '-');
+  ['#vSndBar','#vMotBar'].forEach(s => $(s).style.width = '0');
+}
+function viewerLost(msg){
+  if (!View.active) return;
+  closeViewerLinks(); setOffline();
+  vStatus(msg + '。再接続中…', 'err');
+  scheduleRetry(3000);
+}
+
+function viewerGotStream(s){
+  const v = $('#vVideo');
+  v.srcObject = s;
+  v.muted = View.userMuted;
+  v.play().then(() => {
+    $('#vUnmute').classList.toggle('show', v.muted);
+  }).catch(() => {
+    // 音付き自動再生がブロックされた → ミュートで再生してボタンを出す
+    v.muted = true; v.play().catch(() => {});
+    $('#vUnmute').classList.add('show');
+  });
+  View.connected = true; View.lastMsg = Date.now();
+  $('#vOverlay').style.display = 'none';
+  $('#vLive').classList.add('show');
+  vStatus('つながっています', 'ok');
+  updateSoundBtn();
+}
+
+function viewerHandle(d){
+  if (!d || typeof d !== 'object') return;
+  View.lastMsg = Date.now();
+  if (d.type === 'status'){
+    const s = +d.s || 0, m = +d.m || 0;
+    $('#vSndVal').textContent = s; $('#vMotVal').textContent = m;
+    const sb = $('#vSndBar'), mb = $('#vMotBar');
+    sb.style.width = s + '%'; mb.style.width = clamp(m * 4, 0, 100) + '%';
+    sb.classList.toggle('hot', S.soundOn && s >= SOUND_TH[S.soundSens - 1]);
+    mb.classList.toggle('hot', S.motionOn && m >= MOTION_TH[S.motionSens - 1]);
+    if (View.connected) detect(s, m);
+  }
+}
+
+function detect(s, m){
+  const now = Date.now();
+  if (S.motionOn && m >= MOTION_TH[S.motionSens - 1]) View.hits.m++; else View.hits.m = 0;
+  const talkQuiet = View.talking || now - View.talkEndedAt < 3000;
+  if (S.soundOn && !talkQuiet && s >= SOUND_TH[S.soundSens - 1]) View.hits.s++; else View.hits.s = 0;
+  if (View.hits.m >= 2 && now - View.lastAlert.m > COOLDOWN){ View.lastAlert.m = now; View.hits.m = 0; fireAlert('motion'); }
+  if (View.hits.s >= 2 && now - View.lastAlert.s > COOLDOWN){ View.lastAlert.s = now; View.hits.s = 0; fireAlert('sound'); }
+}
+
+function fireAlert(kind){
+  const label = kind === 'sound' ? '🔊 音を検知しました' : '🏃 動きを検知しました';
+  const b = $('#vBanner'); b.textContent = label; b.classList.add('show');
+  setTimeout(() => b.classList.remove('show'), 4000);
+  if (S.alarm) beep(kind);
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  addLog(kind, S.autoSnap ? captureFrame(320) : null);
+}
+
+function beep(kind){
+  const ctx = View.ctx; if (!ctx) return;
+  ctx.resume().catch(() => {});
+  const freq = kind === 'sound' ? 880 : 660, count = kind === 'sound' ? 3 : 2;
+  const t0 = ctx.currentTime + 0.05;
+  for (let i = 0; i < count; i++){
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    const t = t0 + i * 0.3;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g).connect(ctx.destination);
+    o.start(t); o.stop(t + 0.25);
+  }
+}
+
+function captureFrame(maxW){
+  const v = $('#vVideo');
+  if (!v.videoWidth) return null;
+  const scale = maxW ? Math.min(1, maxW / v.videoWidth) : 1;
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
+
+function addLog(kind, canvas){
+  const now = new Date();
+  const item = { kind, time: now, url: canvas ? canvas.toDataURL('image/jpeg', 0.8) : null };
+  View.log.unshift(item);
+  if (View.log.length > 60) View.log.pop();
+  renderLog();
+}
+function renderLog(){
+  const el = $('#vLog');
+  if (!View.log.length){ el.innerHTML = '<div class="empty">まだ記録はありません</div>'; return; }
+  const names = { motion: '🏃 動きを検知', sound: '🔊 音を検知', snap: '📷 写真' };
+  el.innerHTML = View.log.map((it, i) => `
+    <div class="logitem" data-i="${i}">
+      ${it.url ? `<img src="${it.url}" alt="">` : '<img alt="">'}
+      <div><div class="k">${names[it.kind] || it.kind}</div><div class="t">${timeStr(it.time)}</div></div>
+    </div>`).join('');
+}
+$('#vLog').addEventListener('click', e => {
+  const it = e.target.closest('.logitem'); if (!it) return;
+  const item = View.log[+it.dataset.i];
+  if (item && item.url) openSnap(item.url, item.time);
+});
+$('#vLogClear').onclick = () => { View.log = []; renderLog(); };
+
+// 写真
+let snapFile = null;
+$('#vSnap').onclick = () => {
+  const c = captureFrame(0);
+  if (!c){ toast('映像がまだありません'); return; }
+  const url = c.toDataURL('image/jpeg', 0.92);
+  View.log.unshift({ kind: 'snap', time: new Date(), url });
+  renderLog();
+  openSnap(url, new Date());
+};
+function openSnap(url, time){
+  const d = time;
+  const name = `mimamori_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;
+  $('#snapImg').src = url;
+  fetch(url).then(r => r.blob()).then(b => { snapFile = new File([b], name, { type: 'image/jpeg' }); });
+  $('#snapModal').classList.add('show');
+}
+$('#snapClose').onclick = () => $('#snapModal').classList.remove('show');
+$('#snapShare').onclick = async () => {
+  if (!snapFile) return;
+  if (navigator.canShare && navigator.canShare({ files: [snapFile] })){
+    try{ await navigator.share({ files: [snapFile] }); }catch(e){}
+  } else {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(snapFile); a.download = snapFile.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+};
+
+// 音声オン／オフ
+function updateSoundBtn(){
+  const v = $('#vVideo');
+  $('#vSound').innerHTML = v.muted ? '<span class="ic">🔇</span>音声オフ' : '<span class="ic">🔊</span>音声オン';
+}
+$('#vUnmute').onclick = () => {
+  const v = $('#vVideo'); View.userMuted = false; v.muted = false; v.play().catch(() => {});
+  $('#vUnmute').classList.remove('show'); updateSoundBtn();
+};
+$('#vSound').onclick = () => {
+  const v = $('#vVideo');
+  v.muted = !v.muted; View.userMuted = v.muted; v.play().catch(() => {});
+  $('#vUnmute').classList.remove('show'); updateSoundBtn();
+};
+
+// カメラ切替（遠隔）
+$('#vSwitch').onclick = () => {
+  if (!View.conn || !View.conn.open){ toast('接続後に使えます'); return; }
+  View.conn.send({ type: 'switch' }); toast('カメラを切り替えています…');
+};
+
+// 話しかけ
+function getAudioSender(){
+  const pc = View.call && View.call.peerConnection;
+  if (!pc) return null;
+  const t = pc.getTransceivers().find(t => t.receiver && t.receiver.track && t.receiver.track.kind === 'audio');
+  return t ? t.sender : null;
+}
+function stopTalkState(){
+  View.talking = false; View.talkEndedAt = Date.now();
+  if (View.micTrack){ View.micTrack.stop(); View.micTrack = null; }
+  $('#vTalk').classList.remove('on');
+  $('#vTalk').innerHTML = '<span class="ic">🎤</span>話しかける';
+  $('#vTalkBadge').classList.remove('show');
+}
+$('#vTalk').onclick = async () => {
+  const sender = getAudioSender();
+  if (!sender || !View.connected){ toast('接続後に使えます'); return; }
+  if (!View.talking){
+    try{
+      if (navigator.audioSession){ try{ navigator.audioSession.type = 'play-and-record'; }catch(e){} }
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      View.micTrack = s.getAudioTracks()[0];
+      await sender.replaceTrack(View.micTrack);
+      View.talking = true;
+      $('#vTalk').classList.add('on');
+      $('#vTalk').innerHTML = '<span class="ic">⏹</span>話し終わる';
+      $('#vTalkBadge').classList.add('show');
+      if (View.conn && View.conn.open) View.conn.send({ type: 'talk', on: true });
+      const v = $('#vVideo'); v.play().catch(() => {});
+    }catch(e){
+      console.warn(e);
+      toast('マイクを使えません。設定 › Safari › マイク を確認してください');
+    }
+  } else {
+    try{ await sender.replaceTrack(View.silentTrack || null); }catch(e){}
+    if (View.conn && View.conn.open) View.conn.send({ type: 'talk', on: false });
+    stopTalkState();
+  }
+};
+
+function viewerTick(){
+  if (!View.active) return;
+  if (View.conn && View.conn.open){
+    try{ View.conn.send({ type: 'ping' }); }catch(e){}
+  }
+  if (View.conn && Date.now() - View.lastMsg > 10000) viewerLost('カメラからの応答がありません');
+}
+
+function viewerClose(){
+  View.active = false;
+  clearInterval(View.timer); clearTimeout(View.retryTimer);
+  closeViewerLinks(); setOffline();
+  if (View.peer){ try{ View.peer.destroy(); }catch(e){} View.peer = null; }
+  $('#vVideo').srcObject = null;
+  $('#vUnmute').classList.remove('show');
+  keepAwake(false);
+}
+$('#vBack').onclick = () => { viewerClose(); renderCamList(); show('scrViewList'); };
+
+window.addEventListener('pagehide', () => {
+  if (Cam.peer) try{ Cam.peer.destroy(); }catch(e){}
+  if (View.peer) try{ View.peer.destroy(); }catch(e){}
+});
+})();
+</script>
+</body>
+</html>
