@@ -10,6 +10,7 @@
 <meta name="theme-color" content="#0f1419">
 <title>見守りカメラ</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
   :root{
     --bg:#0f1419; --card:#1a222c; --card2:#222c38; --line:#2e3a48; --text:#e8edf2; --sub:#9aa8b6;
@@ -121,6 +122,9 @@
     border-radius:20px; font-size:14px; z-index:70; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90%; text-align:center}
   #toast.show{opacity:1}
   details summary{cursor:pointer; color:var(--sub); font-size:14px}
+  .qrbox{background:#fff; border-radius:14px; padding:12px; width:240px; max-width:100%; margin:0 auto}
+  .qrbox svg{display:block; width:100%; height:auto}
+  .qrbox:empty{display:none}
 </style>
 </head>
 <body>
@@ -173,8 +177,12 @@
   <div id="camSetup">
     <div class="card">
       <h2>接続コード</h2>
-      <div class="codebox" id="camCodeSetup">----</div>
-      <p class="note">見る側のiPhoneでこのコードを入力します。コードは毎回同じです。</p>
+      <div class="qrbox" data-qr></div>
+      <p class="note" style="text-align:center"><b>見る側のiPhoneの「カメラ」アプリで、このQRコードを読み取ってください</b></p>
+      <div class="codebox" id="camCodeSetup" style="margin-top:10px">----</div>
+      <p class="note">QRが使えないときは、このコードを見る側で入力します。コードは毎回同じです。</p>
+      <div style="margin-top:10px"><button class="btn primary block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
+      <p class="note">LINEやメッセージで送ったリンクを見る側で開くと、コード入力なしで登録できます。</p>
       <div class="row" style="margin-top:10px"><button class="btn" id="camRegen">コードを作り直す</button></div>
     </div>
     <div class="card">
@@ -204,6 +212,8 @@
       <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
     </div>
     <div class="codebox" id="camCodeLive">----</div>
+    <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
+    <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
     <div class="status warn" id="camStatus"><span class="dot"></span><span class="txt">準備中…</span></div>
     <div class="meter">
       <div class="lbl"><span>🔊 音</span><span id="camSndVal">0</span></div>
@@ -233,7 +243,7 @@
   <div class="card">
     <h2>カメラを追加</h2>
     <label class="f">接続コード（カメラ側に表示されている8文字）</label>
-    <input type="text" class="code" id="addCode" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <input type="text" class="code" id="addCode" placeholder="XXXX-XXXX" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
     <label class="f">名前（例：子ども部屋、リビング）</label>
     <input type="text" id="addName" placeholder="見守りカメラ" maxlength="20">
     <div style="margin-top:12px"><button class="btn primary block" id="addBtn">追加して接続</button></div>
@@ -329,7 +339,7 @@ const LS = {
 };
 function genCode(){ const a = new Uint32Array(8); crypto.getRandomValues(a); return Array.from(a, n => ALPHA[n % ALPHA.length]).join(''); }
 const fmtCode = c => c.slice(0,4) + '-' + c.slice(4);
-const normCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const normCode = s => (s || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const peerIdFor = code => PREFIX + code.toLowerCase();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -419,6 +429,7 @@ function camPrepare(){
   Cam.code = LS.get('camCode', null);
   if (!Cam.code){ Cam.code = genCode(); LS.set('camCode', Cam.code); }
   $('#camCodeSetup').textContent = fmtCode(Cam.code);
+  renderQR();
   $('#camFacing').value = LS.get('camFacing', 'environment');
   $('#camQuality').value = LS.get('camQuality', 'mid');
   $('#camSetup').style.display = ''; $('#camLive').style.display = 'none';
@@ -427,8 +438,32 @@ $('#camRegen').onclick = () => {
   if (!confirm('新しいコードを作りますか？\n見る側に登録済みのコードは使えなくなります。')) return;
   Cam.code = genCode(); LS.set('camCode', Cam.code);
   $('#camCodeSetup').textContent = fmtCode(Cam.code);
+  renderQR();
 };
-$('#camBack').onclick = () => { if (Cam.running){ if (!confirm('カメラを終了しますか？')) return; camStop(); } show('scrHome'); };
+// 見る側へのリンク（#view=コード 付きURL）
+const viewUrl = code => location.origin + location.pathname + '#view=' + code;
+function renderQR(){
+  document.querySelectorAll('[data-qr]').forEach(el => {
+    el.innerHTML = '';
+    if (!Cam.code || typeof qrcode === 'undefined' || !/^https?:$/.test(location.protocol)) return;
+    try{
+      const qr = qrcode(0, 'M'); qr.addData(viewUrl(Cam.code)); qr.make();
+      el.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+    }catch(e){ console.warn(e); }
+  });
+}
+document.querySelectorAll('[data-sharecode]').forEach(b => b.onclick = async () => {
+  if (!Cam.code) return;
+  const url = viewUrl(Cam.code);
+  const text = `見守りカメラの接続コード: ${fmtCode(Cam.code)}\nこのリンクを見る側のiPhoneで開いてください`;
+  if (navigator.share){
+    try{ await navigator.share({ title: '見守りカメラ', text, url }); return; }
+    catch(e){ if (e.name === 'AbortError') return; }
+  }
+  try{ await navigator.clipboard.writeText(text + '\n' + url); toast('リンクをコピーしました'); }
+  catch(e){ prompt('このリンクを見る側に送ってください', url); }
+});
+$('#camBack').onclick =() => { if (Cam.running){ if (!confirm('カメラを終了しますか？')) return; camStop(); } show('scrHome'); };
 
 function getCamStream(facing, withVideo, withAudio){
   const q = QUALITY[Cam.quality] || QUALITY.mid;
@@ -716,13 +751,16 @@ $('#camList').addEventListener('click', e => {
     if (c && confirm(`「${c.name}」を削除しますか？`)){ cams.splice(+d.dataset.del, 1); saveCams(cams); renderCamList(); }
   }
 });
-$('#addCode').addEventListener('input', e => {
-  const n = normCode(e.target.value).slice(0, 8);
-  e.target.value = n.length > 4 ? fmtCode(n) : n;
-});
+// 入力中は書き換えない（日本語キーボードの変換を壊さないため）。確定・離脱時に整える
+function tidyCodeInput(){
+  const el = $('#addCode'), n = normCode(el.value);
+  if (n.length === 8) el.value = fmtCode(n);
+}
+$('#addCode').addEventListener('compositionend', tidyCodeInput);
+$('#addCode').addEventListener('blur', tidyCodeInput);
 $('#addBtn').onclick = () => {
   const code = normCode($('#addCode').value);
-  if (code.length !== 8){ toast('接続コードは8文字です'); return; }
+  if (code.length !== 8){ toast(`接続コードは英数字8文字です（今は${code.length}文字）`); return; }
   const name = $('#addName').value.trim() || '見守りカメラ';
   const cams = getCams().filter(c => c.code !== code);
   const cam = { code, name };
@@ -731,6 +769,19 @@ $('#addBtn').onclick = () => {
   viewerOpen(cam);
 };
 $('#vlBack').onclick = () => show('scrHome');
+
+// 共有リンク（#view=コード）で開かれたら、見る側の追加画面にコードを入れておく
+(() => {
+  const m = location.hash.match(/view=([A-Za-z0-9-]+)/);
+  if (!m) return;
+  const code = normCode(m[1]);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (code.length !== 8) return;
+  renderCamList(); show('scrViewList');
+  $('#addCode').value = fmtCode(code);
+  if (getCams().some(c => c.code === code)) toast('このカメラは登録済みです。「見る」を押してください');
+  else toast('コードを入れました。名前を入れて「追加して接続」を押してください');
+})();
 
 /* ========== 見る側：映像 ========== */
 const View = {
