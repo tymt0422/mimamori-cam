@@ -68,6 +68,29 @@
   .zoombtns:empty{display:none}
   .zoombtns .btn{flex:1; min-height:42px; padding:6px 0; border-radius:22px; font-size:15px}
   .zoombtns .btn.sel{background:var(--accent); border-color:var(--accent); color:#06231b}
+  /* 拡大表示ボタン */
+  .bigbtn{position:absolute; right:10px; bottom:10px; width:44px; height:44px; border-radius:12px; border:1px solid #fff5;
+    background:rgba(0,0,0,.55); color:#fff; font-size:22px; line-height:1; cursor:pointer; z-index:3}
+  .videowrap.big{position:fixed; inset:0; z-index:45; border-radius:0; margin:0 !important; aspect-ratio:auto; width:auto !important; max-height:none !important;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .videowrap.big .bigbtn{right:calc(14px + env(safe-area-inset-right)); bottom:calc(14px + env(safe-area-inset-bottom))}
+  body.has-big{overflow:hidden}
+
+  /* 横向き：映像を小さめにして、横にボタン類を並べる */
+  @media (orientation: landscape){
+    .screen{max-width:1100px}
+    .screen{padding:8px 16px}
+    .livegrid{display:grid; grid-template-columns:auto minmax(260px, 1fr); grid-template-areas:"main top" "main side"; grid-template-rows:auto 1fr;
+      column-gap:16px; align-items:start}
+    .livegrid .livemain{grid-area:main}
+    .livegrid .livetop{grid-area:top}
+    .livegrid .liveside{grid-area:side}
+    .livegrid .videowrap{width:min(52vw, calc((100vh - 140px) * 4 / 3)); margin-bottom:8px}
+    #scrView .livegrid .videowrap{width:min(56vw, calc((100vh - 90px) * 4 / 3))}
+    .livegrid .liveside .ctrls{margin-top:0}
+    .back{padding:0}
+    h1{font-size:18px; margin:0 0 6px}
+  }
   .cardhead{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px}
   .cardhead h2{margin:0}
   .cardhead .btn{min-height:44px; padding:8px 16px; font-size:16px}
@@ -220,30 +243,37 @@
   </div>
 
   <div id="camLive" style="display:none">
-    <div class="videowrap">
-      <video id="camVideo" playsinline autoplay muted></video>
-      <span class="live show" id="camLiveBadge">● 配信中</span>
-      <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
+    <div class="livegrid">
+      <div class="row livetop" style="margin-bottom:10px">
+        <button class="btn" id="camSwitchBtn">🔄 カメラ切替</button>
+        <button class="btn" id="camDarkBtn">🌙 画面を暗く</button>
+      </div>
+      <div class="livemain">
+        <div class="videowrap">
+          <video id="camVideo" playsinline autoplay muted></video>
+          <span class="live show" id="camLiveBadge">● 配信中</span>
+          <span class="talking-badge" id="camTalkBadge">🗣 話しかけ中</span>
+          <button class="bigbtn" data-big aria-label="拡大表示">⛶</button>
+        </div>
+        <div class="zoombtns" id="camZoomBtns"></div>
+      </div>
+      <div class="liveside">
+        <div class="status warn" id="camStatus" style="margin-top:0"><span class="dot"></span><span class="txt">準備中…</span></div>
+        <div class="codebox" id="camCodeLive">----</div>
+        <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
+        <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
+        <div class="meter">
+          <div class="lbl"><span>🔊 音</span><span id="camSndVal">0</span></div>
+          <div class="bar"><div class="fill" id="camSndBar"></div></div>
+        </div>
+        <div class="meter">
+          <div class="lbl"><span>🏃 動き</span><span id="camMotVal">0</span></div>
+          <div class="bar"><div class="fill" id="camMotBar"></div></div>
+        </div>
+        <div style="margin-top:10px"><button class="btn danger block" id="camStopBtn">■ カメラを終了</button></div>
+        <p class="note">「画面を暗く」は画面を真っ黒にして電池と光を抑えます（配信は続きます）。</p>
+      </div>
     </div>
-    <div class="zoombtns" id="camZoomBtns"></div>
-    <div class="codebox" id="camCodeLive">----</div>
-    <details style="margin-top:8px"><summary>QRコードを表示</summary><div class="qrbox" data-qr style="margin-top:8px"></div></details>
-    <div style="margin-top:8px"><button class="btn block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
-    <div class="status warn" id="camStatus"><span class="dot"></span><span class="txt">準備中…</span></div>
-    <div class="meter">
-      <div class="lbl"><span>🔊 音</span><span id="camSndVal">0</span></div>
-      <div class="bar"><div class="fill" id="camSndBar"></div></div>
-    </div>
-    <div class="meter">
-      <div class="lbl"><span>🏃 動き</span><span id="camMotVal">0</span></div>
-      <div class="bar"><div class="fill" id="camMotBar"></div></div>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <button class="btn" id="camSwitchBtn">🔄 カメラ切替</button>
-      <button class="btn" id="camDarkBtn">🌙 画面を暗く</button>
-    </div>
-    <div style="margin-top:10px"><button class="btn danger block" id="camStopBtn">■ カメラを終了</button></div>
-    <p class="note">「画面を暗く」は画面を真っ黒にして電池と光を抑えます（配信は続きます）。</p>
   </div>
 </section>
 
@@ -269,6 +299,8 @@
 <section class="screen" id="scrView">
   <button class="back" id="vBack">‹ 切断して戻る</button>
   <h1 id="vTitle">見守りカメラ</h1>
+  <div class="livegrid">
+  <div class="livemain">
   <div class="videowrap" id="vWrap">
     <video id="vVideo" playsinline autoplay></video>
     <div class="overlay-msg" id="vOverlay">接続しています…</div>
@@ -276,8 +308,11 @@
     <span class="talking-badge" id="vTalkBadge">🎤 話しかけ中</span>
     <div class="banner" id="vBanner">⚠️ 検知しました</div>
     <button class="unmute" id="vUnmute">🔇 タップで音声オン</button>
+    <button class="bigbtn" data-big aria-label="拡大表示">⛶</button>
   </div>
-  <div class="status warn" id="vStatus"><span class="dot"></span><span class="txt">接続しています…</span></div>
+  </div>
+  <div class="liveside">
+  <div class="status warn" id="vStatus" style="margin-top:0"><span class="dot"></span><span class="txt">接続しています…</span></div>
 
   <div class="ctrls">
     <button class="btn" id="vTalk"><span class="ic">🎤</span>話しかける</button>
@@ -295,6 +330,8 @@
       <button class="btn" id="vZoomReset" style="min-height:34px;padding:4px 10px;font-size:13px">戻す</button>
     </div>
     <p class="note" id="vZoomMode" style="margin:0">ズーム</p>
+  </div>
+  </div>
   </div>
 
   <div class="card">
@@ -465,6 +502,21 @@ document.addEventListener('visibilitychange', () => {
     if (Cam.running) camCheckTracks();
   }
 });
+
+// 映像の拡大表示（画面いっぱい）⇔ 元に戻す
+document.querySelectorAll('[data-big]').forEach(b => b.addEventListener('click', e => {
+  e.stopPropagation();
+  const w = b.closest('.videowrap'), on = !w.classList.contains('big');
+  w.classList.toggle('big', on);
+  document.body.classList.toggle('has-big', on);
+  b.textContent = on ? '✕' : '⛶';
+  b.setAttribute('aria-label', on ? '元に戻す' : '拡大表示');
+  if (typeof applyZoom === 'function') setTimeout(applyZoom, 50);
+}));
+function exitBig(){
+  document.querySelectorAll('.videowrap.big').forEach(w => { w.classList.remove('big'); const b = w.querySelector('[data-big]'); if (b) b.textContent = '⛶'; });
+  document.body.classList.remove('has-big');
+}
 
 /* ========== ホーム ========== */
 $('#goCamera').onclick = () => { camPrepare(); show('scrCamera'); };
@@ -811,7 +863,7 @@ function camStop(){
   if (Cam.stream){ Cam.stream.getTracks().forEach(t => t.stop()); Cam.stream = null; }
   if (Cam.ctx){ Cam.ctx.close().catch(() => {}); Cam.ctx = null; Cam.analyser = null; Cam.srcNode = null; }
   $('#camVideo').srcObject = null;
-  setDark(false);
+  setDark(false); exitBig();
   keepAwake(false);
 }
 
@@ -1305,6 +1357,7 @@ function viewerClose(){
   if (View.peer){ try{ View.peer.destroy(); }catch(e){} View.peer = null; }
   $('#vVideo').srcObject = null;
   $('#vUnmute').classList.remove('show');
+  exitBig();
   keepAwake(false);
 }
 $('#vBack').onclick = () => { viewerClose(); renderCamList(); show('scrViewList'); };
