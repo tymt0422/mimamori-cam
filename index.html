@@ -80,6 +80,14 @@
   .chatin .btn{flex:none}
   .quick{display:flex; gap:6px; overflow-x:auto; margin-top:8px; padding-bottom:2px}
   .quick .btn{flex:none; padding:5px 12px; min-height:34px; font-size:13px; border-radius:18px; font-weight:500}
+  .chatin .btn{padding:10px 12px}
+  .map{display:block; position:relative; width:240px; max-width:100%; height:160px; overflow:hidden; border-radius:10px; margin-top:6px; background:#cfd8dc}
+  .map img{position:absolute; width:256px; height:256px; max-width:none}
+  .map .pin{position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50%; background:#ef5350; border:3px solid #fff; box-shadow:0 0 0 2px #0006}
+  .map .attr{position:absolute; right:2px; bottom:1px; font-size:9px; background:#fffc; color:#333; padding:0 3px; border-radius:3px}
+  .maplink{display:inline-block; margin-top:4px; font-size:13px; color:inherit; font-weight:700}
+  .maplink.sub{margin-left:12px; font-weight:400; opacity:.75}
+  .msg .acc{font-size:12px; opacity:.8}
   .chat.flash{animation:chatflash 1.6s ease-out}
   @keyframes chatflash{0%{box-shadow:0 0 0 3px var(--accent)} 100%{box-shadow:0 0 0 3px transparent}}
   .chatname{width:120px !important; padding:6px 10px !important; font-size:16px !important}
@@ -296,6 +304,7 @@
           <div class="quick" id="camChatQuick"></div>
           <div class="chatin">
             <input type="text" id="camChatText" placeholder="メッセージを入力" maxlength="200" enterkeyhint="send" autocomplete="off">
+            <button class="btn" id="camChatLoc" aria-label="現在地を送る">📍</button>
             <button class="btn primary" id="camChatSend">送信</button>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
@@ -392,6 +401,7 @@
     <div class="quick" id="vChatQuick"></div>
     <div class="chatin">
       <input type="text" id="vChatText" placeholder="メッセージを入力" maxlength="200" enterkeyhint="send" autocomplete="off">
+      <button class="btn" id="vChatLoc" aria-label="現在地を送る">📍</button>
       <button class="btn primary" id="vChatSend">送信</button>
     </div>
   </div>
@@ -587,15 +597,48 @@ const ChatMine = new Set(LS.get('chatMine', []));   // 自分が送ったメッ�
 function rememberMine(id){ ChatMine.add(id); LS.set('chatMine', [...ChatMine].slice(-300)); }
 const chatId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 function cleanMsg(d){
-  return { type: 'chat', id: String(d.id || chatId()).slice(0, 40), from: String(d.from || '').slice(0, 10) || '名無し',
-           text: String(d.text || '').slice(0, 200), t: +d.t || Date.now() };
+  const m = { type: 'chat', id: String(d.id || chatId()).slice(0, 40), from: String(d.from || '').slice(0, 10) || '名無し',
+              text: String(d.text || '').slice(0, 200), t: +d.t || Date.now() };
+  const l = d.loc;
+  if (l && isFinite(l.lat) && isFinite(l.lng) && Math.abs(l.lat) <= 85 && Math.abs(l.lng) <= 180)
+    m.loc = { lat: +l.lat, lng: +l.lng, acc: isFinite(l.acc) ? Math.round(+l.acc) : null };
+  return m;
+}
+// 地図（OpenStreetMapのタイルを並べて、現在地にピンを立てる）
+function mapHtml(loc){
+  const z = 16, n = Math.pow(2, z), W = 240, H = 160;
+  const lr = loc.lat * Math.PI / 180;
+  const px = (loc.lng + 180) / 360 * n * 256;
+  const py = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n * 256;
+  const left = px - W / 2, top = py - H / 2;
+  let tiles = '';
+  for (let tx = Math.floor(left / 256); tx <= Math.floor((left + W) / 256); tx++)
+    for (let ty = Math.floor(top / 256); ty <= Math.floor((top + H) / 256); ty++)
+      tiles += `<img src="https://tile.openstreetmap.org/${z}/${(tx % n + n) % n}/${ty}.png" style="left:${Math.round(tx * 256 - left)}px;top:${Math.round(ty * 256 - top)}px" alt="" loading="lazy">`;
+  const q = `${loc.lat.toFixed(6)},${loc.lng.toFixed(6)}`;
+  const gmap = `https://www.google.com/maps/search/?api=1&query=${q}`;   // Googleマップのアプリがあればアプリで開く
+  const amap = `https://maps.apple.com/?ll=${q}&q=${encodeURIComponent('現在地')}`;
+  return `<a class="map" href="${gmap}" target="_blank" rel="noopener">${tiles}<span class="pin"></span><span class="attr">© OpenStreetMap</span></a>` +
+         `<a class="maplink" href="${gmap}" target="_blank" rel="noopener">🗺 Googleマップで開く</a>` +
+         `<a class="maplink sub" href="${amap}" target="_blank" rel="noopener">Appleマップ</a>`;
+}
+function getPosition(){
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation){ reject(new Error('この端末では位置情報が使えません')); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      e => reject(e), { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+  });
 }
 function renderChat(el, items){
   if (!items.length){ el.innerHTML = '<div class="empty">メッセージはまだありません</div>'; return; }
   const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   el.innerHTML = items.map(m => {
     const me = ChatMine.has(m.id), d = new Date(m.t);
-    return `<div class="msg${me ? ' me' : ''}"><div class="who">${me ? '' : esc(m.from) + '　'}${pad(d.getHours())}:${pad(d.getMinutes())}</div>${esc(m.text)}</div>`;
+    const body = m.loc
+      ? `📍 ${esc(m.text)}${m.loc.acc ? ` <span class="acc">（誤差 約${m.loc.acc}m）</span>` : ''}${mapHtml(m.loc)}`
+      : esc(m.text);
+    return `<div class="msg${me ? ' me' : ''}"><div class="who">${me ? '' : esc(m.from) + '　'}${pad(d.getHours())}:${pad(d.getMinutes())}</div>${body}</div>`;
   }).join('');
   if (nearBottom || items.length && ChatMine.has(items[items.length - 1].id)) el.scrollTop = el.scrollHeight;
 }
@@ -603,10 +646,26 @@ function setupChatInput(side, defName, quick, onSend){
   const nameEl = $(`#${side}ChatName`), textEl = $(`#${side}ChatText`);
   nameEl.value = LS.get('name_' + side, defName);
   nameEl.addEventListener('change', () => LS.set('name_' + side, nameEl.value.trim() || defName));
-  const send = text => {
+  const send = (text, loc) => {
     text = (text || '').trim(); if (!text) return;
-    if (onSend({ type: 'chat', id: chatId(), from: nameEl.value.trim() || defName, text: text.slice(0, 200), t: Date.now() }) !== false)
-      textEl.value = '';
+    const m = { type: 'chat', id: chatId(), from: nameEl.value.trim() || defName, text: text.slice(0, 200), t: Date.now() };
+    if (loc) m.loc = loc;
+    if (onSend(m) !== false && !loc) textEl.value = '';
+  };
+  const locBtn = $(`#${side}ChatLoc`);
+  locBtn.onclick = async () => {
+    if (locBtn.disabled) return;
+    locBtn.disabled = true; locBtn.textContent = '⏳';
+    try{
+      const p = await getPosition();
+      send('現在地を送りました', { lat: p.lat, lng: p.lng, acc: Math.round(p.acc) });
+    }catch(e){
+      toast(e && e.code === 1
+        ? '位置情報が許可されていません。設定 › プライバシー › 位置情報サービス › Safari を「使用中のみ」にしてください'
+        : '現在地を取得できませんでした。屋外や窓の近くで試してください');
+    }finally{
+      locBtn.disabled = false; locBtn.textContent = '📍';
+    }
   };
   $(`#${side}ChatSend`).onclick = () => send(textEl.value);
   textEl.addEventListener('keydown', e => {
@@ -869,7 +928,7 @@ function camChatIncoming(d, conn){
   if (!camChatAdd(m, conn)) return;
   toast(`💬 ${m.from}：${m.text}`);
   revealChat('cam');
-  if ($('#camSpeak').checked) speak(`${m.from}さんから。${m.text}`);
+  if ($('#camSpeak').checked) speak(m.loc ? `${m.from}さんから現在地が届きました` : `${m.from}さんから。${m.text}`);
   else chime(Cam.ctx);
 }
 $('#camSpeak').checked = LS.get('camSpeak', true);
