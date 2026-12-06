@@ -78,6 +78,8 @@
   .chatin .btn{flex:none}
   .quick{display:flex; gap:6px; overflow-x:auto; margin-top:8px; padding-bottom:2px}
   .quick .btn{flex:none; padding:5px 12px; min-height:34px; font-size:13px; border-radius:18px; font-weight:500}
+  .chat.flash{animation:chatflash 1.6s ease-out}
+  @keyframes chatflash{0%{box-shadow:0 0 0 3px var(--accent)} 100%{box-shadow:0 0 0 3px transparent}}
   .chatname{width:120px !important; padding:6px 10px !important; font-size:16px !important}
 
   /* 拡大表示ボタン */
@@ -612,6 +614,23 @@ function setupChatInput(side, defName, quick, onSend){
   q.innerHTML = quick.map(s => `<button class="btn" data-q="${esc(s)}">${esc(s)}</button>`).join('');
   q.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) send(b.dataset.q); });
 }
+// チャット欄が見えていなければ、固定された映像のすぐ下まで自動でスクロールして光らせる
+function revealChat(side){
+  const list = $(`#${side}ChatList`);
+  const card = list && list.closest('.chat');
+  if (!card || !card.offsetParent) return;
+  const main = card.closest('.livegrid') && card.closest('.livegrid').querySelector('.livemain');
+  const landscape = matchMedia('(orientation: landscape)').matches;
+  const topLimit = (!landscape && main) ? main.getBoundingClientRect().height : 0;
+  const r = card.getBoundingClientRect();
+  const visible = r.top >= topLimit - 4 && r.bottom <= innerHeight + 4;
+  if (!visible){
+    window.scrollTo({ top: scrollY + r.top - topLimit - 6, behavior: 'smooth' });
+  }
+  list.scrollTop = list.scrollHeight;
+  card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+}
+
 function chime(ctx){
   if (!ctx) return;
   ctx.resume().catch(() => {});
@@ -847,13 +866,14 @@ function camChatIncoming(d, conn){
   const m = cleanMsg(d);
   if (!camChatAdd(m, conn)) return;
   toast(`💬 ${m.from}：${m.text}`);
+  revealChat('cam');
   if ($('#camSpeak').checked) speak(`${m.from}さんから。${m.text}`);
   else chime(Cam.ctx);
 }
 $('#camSpeak').checked = LS.get('camSpeak', true);
 $('#camSpeak').addEventListener('change', e => LS.set('camSpeak', e.target.checked));
 setupChatInput('cam', 'カメラ側', ['大丈夫だよ', '了解！', 'ありがとう', '早く帰ってきてね', '電話して'], m => {
-  rememberMine(m.id); camChatAdd(m, null);
+  rememberMine(m.id); camChatAdd(m, null); revealChat('cam');
 });
 $('#camChatClear').onclick = () => {
   if (!confirm('チャットの履歴を消しますか？（見る側の表示も消えます）')) return;
@@ -1142,7 +1162,7 @@ setupChatInput('v', '見る側', ['大丈夫？', '今から帰るよ', 'もう�
   rememberMine(m.id);
   View.conn.send(m);
   View.talkEndedAt = Date.now() + 8000;   // 読み上げ音で音検知が鳴らないように少し止める
-  View.chat.push(m); renderChat($('#vChatList'), View.chat);
+  View.chat.push(m); renderChat($('#vChatList'), View.chat); revealChat('v');
 });
 renderChat($('#vChatList'), View.chat);
 
@@ -1282,7 +1302,7 @@ function viewerHandle(d){
     if (View.chat.some(x => x.id === m.id)) return;
     View.chat.push(m); if (View.chat.length > 100) View.chat.shift();
     renderChat($('#vChatList'), View.chat);
-    if (!ChatMine.has(m.id)){ toast(`💬 ${m.from}：${m.text}`); chime(View.ctx); }
+    if (!ChatMine.has(m.id)){ toast(`💬 ${m.from}：${m.text}`); chime(View.ctx); revealChat('v'); }
     return;
   }
   if (d.type === 'chatlog'){
