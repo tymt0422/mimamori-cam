@@ -84,6 +84,7 @@
   .map{display:block; position:relative; width:240px; max-width:100%; height:160px; overflow:hidden; border-radius:10px; margin-top:6px; background:#cfd8dc}
   .map img{position:absolute; width:256px; height:256px; max-width:none}
   .map .pin{position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50%; background:#ef5350; border:3px solid #fff; box-shadow:0 0 0 2px #0006}
+  .map .accring{position:absolute; left:50%; top:50%; border-radius:50%; background:rgba(66,133,244,.18); border:2px solid rgba(66,133,244,.7)}
   .map .attr{position:absolute; right:2px; bottom:1px; font-size:9px; background:#fffc; color:#333; padding:0 3px; border-radius:3px}
   .maplink{display:inline-block; margin-top:4px; font-size:13px; color:inherit; font-weight:700}
   .maplink.sub{margin-left:12px; font-weight:400; opacity:.75}
@@ -606,8 +607,12 @@ function cleanMsg(d){
 }
 // 地図（OpenStreetMapのタイルを並べて、現在地にピンを立てる）
 function mapHtml(loc){
-  const z = 16, n = Math.pow(2, z), W = 240, H = 160;
+  const acc = loc.acc || 30;
+  const z = acc <= 40 ? 18 : acc <= 120 ? 17 : acc <= 400 ? 16 : 15;   // 正確なほど拡大して表示
+  const n = Math.pow(2, z), W = 240, H = 160;
   const lr = loc.lat * Math.PI / 180;
+  const mPerPx = 156543.03392 * Math.cos(lr) / n;
+  const accPx = Math.max(6, Math.min(400, acc / mPerPx));
   const px = (loc.lng + 180) / 360 * n * 256;
   const py = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n * 256;
   const left = px - W / 2, top = py - H / 2;
@@ -618,17 +623,34 @@ function mapHtml(loc){
   const q = `${loc.lat.toFixed(6)},${loc.lng.toFixed(6)}`;
   const gmap = `https://www.google.com/maps/search/?api=1&query=${q}`;   // Googleマップのアプリがあればアプリで開く
   const amap = `https://maps.apple.com/?ll=${q}&q=${encodeURIComponent('現在地')}`;
-  return `<a class="map" href="${gmap}" target="_blank" rel="noopener">${tiles}<span class="pin"></span><span class="attr">© OpenStreetMap</span></a>` +
+  const circle = `<span class="accring" style="width:${Math.round(accPx * 2)}px;height:${Math.round(accPx * 2)}px;margin:-${Math.round(accPx)}px 0 0 -${Math.round(accPx)}px"></span>`;
+  return `<a class="map" href="${gmap}" target="_blank" rel="noopener">${tiles}${circle}<span class="pin"></span><span class="attr">© OpenStreetMap</span></a>` +
          `<a class="maplink" href="${gmap}" target="_blank" rel="noopener">🗺 Googleマップで開く</a>` +
          `<a class="maplink sub" href="${amap}" target="_blank" rel="noopener">Appleマップ</a>`;
 }
-function getPosition(){
-  return new Promise((resolve, reject) => {
+// GPSを最大15秒ほど測り続け、一番誤差の小さい位置を使う（誤差10m以内になったらすぐ確定）
+// 戻り値の stop() を呼ぶと、その時点の一番良い位置で確定する
+function measurePosition(onProgress){
+  let finish;
+  const promise = new Promise((resolve, reject) => {
     if (!navigator.geolocation){ reject(new Error('この端末では位置情報が使えません')); return; }
-    navigator.geolocation.getCurrentPosition(
-      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      e => reject(e), { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+    let best = null, lastErr = null, done = false, id = null, timer = null;
+    finish = () => {
+      if (done) return; done = true;
+      if (id != null) navigator.geolocation.clearWatch(id);
+      clearTimeout(timer);
+      best ? resolve(best) : reject(lastErr || new Error('timeout'));
+    };
+    id = navigator.geolocation.watchPosition(p => {
+      const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+      if (!best || c.acc <= best.acc) best = c;
+      if (onProgress) onProgress(best.acc);
+      if (best.acc <= 10) finish();
+    }, e => { lastErr = e; if (e.code === 1) finish(); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    timer = setTimeout(finish, 15000);
   });
+  return { promise, stop: () => finish && finish() };
 }
 function renderChat(el, items){
   if (!items.length){ el.innerHTML = '<div class="empty">メッセージはまだありません</div>'; return; }
@@ -653,18 +675,22 @@ function setupChatInput(side, defName, quick, onSend){
     if (onSend(m) !== false && !loc) textEl.value = '';
   };
   const locBtn = $(`#${side}ChatLoc`);
+  let measuring = null;
   locBtn.onclick = async () => {
-    if (locBtn.disabled) return;
-    locBtn.disabled = true; locBtn.textContent = '⏳';
+    if (measuring){ measuring.stop(); return; }   // 測定中にもう一度押すと、その時点の位置ですぐ送る
+    locBtn.textContent = '⏳';
+    toast('現在地を測っています…（もう一度📍を押すとすぐ送ります）');
+    measuring = measurePosition(acc => { locBtn.textContent = `±${Math.round(acc)}m`; });
     try{
-      const p = await getPosition();
+      const p = await measuring.promise;
       send('現在地を送りました', { lat: p.lat, lng: p.lng, acc: Math.round(p.acc) });
+      if (p.acc > 50) toast('誤差が大きめです。屋外や窓の近くだと正確になります');
     }catch(e){
       toast(e && e.code === 1
-        ? '位置情報が許可されていません。設定 › プライバシー › 位置情報サービス › Safari を「使用中のみ」にしてください'
+        ? '位置情報が許可されていません。設定 › プライバシー › 位置情報サービス › Safari を「使用中のみ」、「正確な位置情報」をオンにしてください'
         : '現在地を取得できませんでした。屋外や窓の近くで試してください');
     }finally{
-      locBtn.disabled = false; locBtn.textContent = '📍';
+      measuring = null; locBtn.textContent = '📍';
     }
   };
   $(`#${side}ChatSend`).onclick = () => send(textEl.value);
