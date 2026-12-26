@@ -176,6 +176,7 @@
   .camitem .nm{flex:1; min-width:0}
   .camitem .nm b{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .camitem .nm span{font-family:ui-monospace,Menlo,monospace; color:var(--sub); font-size:13px}
+  .camitem .nm small{display:block; color:var(--sub); font-size:12px}
   .camitem .btn{min-height:40px; padding:8px 12px}
 
   #darkOverlay{position:fixed; inset:0; background:#000; z-index:50; display:none; align-items:flex-end; justify-content:center; padding-bottom:40px; color:#333; font-size:13px}
@@ -250,6 +251,7 @@
       <div class="qrbox" data-qr></div>
       <p class="note" style="text-align:center"><b>見る側のiPhoneの「カメラ」アプリで、このQRコードを読み取ってください</b></p>
       <div class="codebox" id="camCodeSetup" style="margin-top:10px">----</div>
+      <p class="note" id="camNewNote" style="display:none; color:#ffb74d"><b>⚠️ 新しい番号を作りました。</b>見る側に前の番号が登録してあるときは、下の「前のコードを使う」で同じ番号にするか、この番号を見る側に登録し直してください。</p>
       <p class="note">QRが使えないときは、このコードを見る側で入力します。コードは毎回同じです。</p>
       <div style="margin-top:10px"><button class="btn primary block" data-sharecode>📤 見る側のiPhoneにコードを送る</button></div>
       <p class="note">LINEやメッセージで送ったリンクを見る側で開くと、コード入力なしで登録できます。</p>
@@ -343,6 +345,7 @@
   <div class="card">
     <h2>登録したカメラ</h2>
     <div class="camlist" id="camList"></div>
+    <p class="note">カメラ側に出ている番号と同じものを選んでください。<br>QRや送られたリンクで登録した番号は<b>Safari側</b>に入ります。ホーム画面のアイコンから使うときは、アイコンで開いて下に番号を入れてください（1回だけ）。</p>
   </div>
   <div class="card">
     <h2>カメラを追加</h2>
@@ -548,8 +551,15 @@ function iceConfig(){
   }
   return { iceServers: servers };
 }
+// カメラ側は毎回同じトークンで入る。前回の接続がサーバーに残っていても（1分半ほど残る）すぐ引き継げる
+function camToken(){
+  let t = LS.get('camToken', null);
+  if (!t){ t = genCode() + genCode(); LS.set('camToken', t); }
+  return t;
+}
 function newPeer(id){
   const opts = { config: iceConfig(), debug: 1 };
+  if (id) opts.token = camToken();
   return id ? new Peer(id, opts) : new Peer(opts);
 }
 function newAudioContext(){
@@ -575,8 +585,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible'){
     if (wantWake) keepAwake(true);
     if (Cam.running) camCheckTracks();
+    resumeLinks();
   }
 });
+window.addEventListener('pageshow', e => { if (e.persisted) resumeLinks(); });
+window.addEventListener('online', () => resumeLinks());
+// 画面を閉じていた間に通信が死んでいることがあるので、戻ったら確かめてつなぎ直す
+function resumeLinks(){
+  const now = Date.now();
+  if (Cam.running && ![...Cam.viewers.values()].some(v => now - v.last < 4000)) camConnectPeer();
+  if (View.active && !(View.connected && now - View.lastMsg < 4000)) viewerRestart();
+}
 
 // 映像の拡大表示（画面いっぱい）⇔ 元に戻す
 document.querySelectorAll('[data-big]').forEach(b => b.addEventListener('click', e => {
@@ -760,7 +779,9 @@ Cam.canvas.width = 64; Cam.canvas.height = 48;
 
 function camPrepare(){
   Cam.code = LS.get('camCode', null);
-  if (!Cam.code){ Cam.code = genCode(); LS.set('camCode', Cam.code); syncUrlState(); }
+  const isNew = !Cam.code;
+  if (isNew){ Cam.code = genCode(); LS.set('camCode', Cam.code); syncUrlState(); }
+  $('#camNewNote').style.display = isNew ? '' : 'none';
   $('#camCodeSetup').textContent = fmtCode(Cam.code);
   renderQR();
   $('#camFacing').value = LS.get('camFacing', 'environment');
@@ -778,7 +799,7 @@ $('#camUseCode').onclick = () => {
   if (!n) return;
   if (n.length !== 8){ toast('接続コードは英数字8文字です'); return; }
   Cam.code = n; LS.set('camCode', n); syncUrlState();
-  $('#camCodeSetup').textContent = fmtCode(n);
+  $('#camCodeSetup').textContent = fmtCode(n); $("#camNewNote").style.display = "none";
   renderQR(); toast('このコードを使います');
 };
 // 見る側へのリンク（#view=コード 付きURL）
@@ -875,8 +896,10 @@ function camConnectPeer(){
   if (Cam.peer && !Cam.peer.destroyed) Cam.peer.destroy();
   setStatus($('#camStatus'), 'サーバーに接続中…', 'warn');
   const p = newPeer(peerIdFor(Cam.code));
-  Cam.peer = p;
-  p.on('open', () => { if (Cam.peer === p) camUpdateStatus(); });
+  Cam.peer = p; Cam.peerAt = Date.now();
+  // 応答がないまま止まったらやり直す
+  Cam.retryTimer = setTimeout(() => { if (Cam.peer === p && !p.open) camConnectPeer(); }, 15000);
+  p.on('open', () => { if (Cam.peer === p){ clearTimeout(Cam.retryTimer); camUpdateStatus(); } });
   p.on('connection', conn => camOnConn(conn));
   p.on('call', call => call.close());   // 通話はカメラ側からだけ発信する
   p.on('disconnected', () => {
@@ -889,10 +912,10 @@ function camConnectPeer(){
     console.warn('peer error', err.type, err);
     if (err.type === 'unavailable-id'){
       setStatus($('#camStatus'), '前回の接続が残っています。少し待って再試行します…', 'warn');
-      p.destroy(); Cam.retryTimer = setTimeout(camConnectPeer, 6000);
+      p.destroy(); clearTimeout(Cam.retryTimer); Cam.retryTimer = setTimeout(camConnectPeer, 6000);
     } else if (['network','server-error','socket-error','socket-closed','browser-incompatible'].includes(err.type)){
       setStatus($('#camStatus'), 'ネットワークエラー。再接続中…', 'err');
-      p.destroy(); Cam.retryTimer = setTimeout(camConnectPeer, 5000);
+      p.destroy(); clearTimeout(Cam.retryTimer); Cam.retryTimer = setTimeout(camConnectPeer, 5000);
     }
     // peer-unavailable 等は個別の視聴者の問題なので無視
   });
@@ -1070,6 +1093,8 @@ function camTick(){
     if (now - v.last > 12000){ camDropViewer(id); continue; }
     camSend(v, { type: 'status', s: level, m: motion, f: Cam.facing });
   }
+  // 誰も見ていない間は3分ごとに入り直し、気づかないうちに切れているのを防ぐ
+  if (!Cam.viewers.size && now - (Cam.peerAt || 0) > 180000) camConnectPeer();
 }
 
 function camReplaceTrack(newTrack){
@@ -1158,12 +1183,16 @@ $('#darkOverlay').addEventListener('click', () => {
 /* ========== 見る側：カメラ一覧 ========== */
 function getCams(){ return LS.get('cams', []); }
 function saveCams(a){ LS.set('cams', a); syncUrlState(); }
+function lastOkText(t){
+  if (!t) return 'まだつながった記録がありません';
+  const d = new Date(t); return `最後につながった：${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 function renderCamList(){
   const cams = getCams(), el = $('#camList');
   if (!cams.length){ el.innerHTML = '<div class="empty">まだ登録されていません。下で接続コードを追加してください。</div>'; return; }
   el.innerHTML = cams.map((c, i) => `
     <div class="camitem">
-      <div class="nm"><b>${esc(c.name)}</b><span>${fmtCode(c.code)}</span></div>
+      <div class="nm"><b>${esc(c.name)}</b><span>${fmtCode(c.code)}</span><small>${lastOkText(c.ok)}</small></div>
       <button class="btn primary" data-open="${i}">見る</button>
       <button class="btn" data-del="${i}">削除</button>
     </div>`).join('');
@@ -1298,7 +1327,7 @@ function viewerPeerStart(){
   if (View.peer && !View.peer.destroyed) View.peer.destroy();
   vStatus('サーバーに接続中…', 'warn');
   const p = newPeer();
-  View.peer = p;
+  View.peer = p; View.tryAt = Date.now();
   p.on('open', () => { if (View.peer === p) viewerConnect(); });
   p.on('call', call => {
     if (View.peer !== p || !View.cam || call.peer !== peerIdFor(View.cam.code)){ call.close(); return; }
@@ -1318,7 +1347,7 @@ function viewerPeerStart(){
     console.warn('peer error', err.type, err);
     if (err.type === 'peer-unavailable'){
       closeViewerLinks(); setOffline();
-      vStatus('カメラが見つかりません。カメラ側で「カメラを開始」しているか確認してください（自動で再試行します）', 'err');
+      vStatus(`カメラが見つかりません（自動で再試行中）。①カメラ側で「カメラを開始」を押したか ②カメラ側の番号が ${fmtCode(View.cam.code)} と同じか、を確認してください`, 'err');
       scheduleRetry(5000);
     } else if (['network','server-error','socket-error','socket-closed','browser-incompatible'].includes(err.type)){
       closeViewerLinks(); setOffline();
@@ -1333,11 +1362,20 @@ function viewerConnect(){
   closeViewerLinks();
   vStatus('カメラに接続中…', 'warn');
   const conn = View.peer.connect(peerIdFor(View.cam.code), { serialization: 'json', reliable: true });
-  View.conn = conn; View.lastMsg = Date.now();
+  View.conn = conn; View.lastMsg = View.tryAt = Date.now();
   conn.on('open', () => { if (View.conn === conn) vStatus('映像を待っています…', 'warn'); });
   conn.on('data', d => { if (View.conn === conn) viewerHandle(d); });
   conn.on('close', () => { if (View.conn === conn) viewerLost('接続が切れました'); });
   conn.on('error', () => { if (View.conn === conn) viewerLost('接続が切れました'); });
+}
+// 通信路ごと作り直してつなぐ
+function viewerRestart(){
+  if (!View.active) return;
+  clearTimeout(View.retryTimer);
+  closeViewerLinks(); setOffline();
+  const p = View.peer; View.peer = null;
+  if (p) try{ p.destroy(); }catch(e){}
+  viewerPeerStart();
 }
 function scheduleRetry(ms){ clearTimeout(View.retryTimer); View.retryTimer = setTimeout(viewerPeerStart, ms); }
 function closeViewerLinks(){
@@ -1359,7 +1397,7 @@ function viewerLost(msg){
   if (!View.active) return;
   closeViewerLinks(); setOffline();
   vStatus(msg + '。再接続中…', 'err');
-  scheduleRetry(3000);
+  clearTimeout(View.retryTimer); View.retryTimer = setTimeout(viewerRestart, 2000);
 }
 
 function viewerGotStream(s){
@@ -1377,6 +1415,10 @@ function viewerGotStream(s){
   $('#vOverlay').style.display = 'none';
   $('#vLive').classList.add('show');
   vStatus('つながっています', 'ok');
+  if (View.cam){   // 最後につながった日時を記録（一覧でどれが今のカメラか分かるように）
+    const cams = getCams(), c = cams.find(x => x.code === View.cam.code);
+    if (c){ c.ok = Date.now(); saveCams(cams.sort((a, b) => (b.ok || 0) - (a.ok || 0))); }
+  }
   updateSoundBtn();
 }
 
@@ -1692,7 +1734,13 @@ function viewerTick(){
   if (View.conn && View.conn.open){
     try{ View.conn.send({ type: 'ping' }); }catch(e){}
   }
-  if (View.conn && Date.now() - View.lastMsg > 10000) viewerLost('カメラからの応答がありません');
+  const now = Date.now();
+  if (View.connected){
+    if (View.conn && now - View.lastMsg > 10000) viewerLost('カメラからの応答がありません');
+  } else if (View.conn ? now - View.tryAt > 20000 : View.peer && !View.peer.open && now - View.tryAt > 15000){
+    View.tryAt = now;
+    viewerLost('うまくつながりませんでした');   // 途中で止まったらやり直す
+  }
 }
 
 function viewerClose(){
